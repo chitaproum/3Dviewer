@@ -1,0 +1,1098 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BIM Review Dashboard — 3D Section Box & Model Inspector</title>
+
+  <!-- Three.js & Loaders for Real-Time 6-Plane Section Box + ViewCube -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+
+  <style>
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      background: #141619;
+      color: #e2e8f0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      overflow: hidden;
+    }
+
+    body.light-theme {
+      background: #f1f5f9;
+      color: #1e293b;
+    }
+
+    /* Top Dashboard Header */
+    .top-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 14px;
+      background: #1b1e23;
+      border-bottom: 1px solid #2a2e35;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    body.light-theme .top-bar {
+      background: #ffffff;
+      border-bottom-color: #cbd5e1;
+    }
+
+    .bar-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .brand-title {
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+    }
+
+    .badge {
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 4px;
+      background: #252930;
+      color: #94a3b8;
+      border: 1px solid #363b44;
+    }
+
+    body.light-theme .badge {
+      background: #f1f5f9;
+      color: #475569;
+      border-color: #cbd5e1;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 28px;
+      padding: 0 10px;
+      font-size: 12px;
+      font-weight: 500;
+      color: #e2e8f0;
+      background: #252930;
+      border: 1px solid #363b44;
+      border-radius: 4px;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .btn:hover { background: #303640; }
+
+    .btn.active {
+      background: #2b4c6f;
+      border-color: #4a7db3;
+      color: #ffffff;
+    }
+
+    body.light-theme .btn {
+      color: #1e293b;
+      background: #ffffff;
+      border-color: #cbd5e1;
+    }
+
+    body.light-theme .btn:hover { background: #f8fafc; }
+    body.light-theme .btn.active {
+      background: #1e3a5f;
+      border-color: #1e3a5f;
+      color: #ffffff;
+    }
+
+    /* Main 3-Column Workspace */
+    .workspace {
+      flex: 1;
+      display: flex;
+      min-height: 0;
+      position: relative;
+    }
+
+    /* Left Sidebar: File Explorer & Storey Model Tree */
+    .sidebar-left {
+      width: 245px;
+      background: #171a1f;
+      border-right: 1px solid #2a2e35;
+      display: flex;
+      flex-direction: column;
+      overflow-y: auto;
+      padding: 10px;
+      gap: 14px;
+    }
+
+    body.light-theme .sidebar-left {
+      background: #f8fafc;
+      border-right-color: #cbd5e1;
+    }
+
+    .panel-heading {
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: #94a3b8;
+      margin-bottom: 6px;
+    }
+
+    .tree-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .tree-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 5px 8px;
+      font-size: 12px;
+      border-radius: 4px;
+      cursor: pointer;
+    }
+
+    .tree-item:hover { background: #23272f; }
+    body.light-theme .tree-item:hover { background: #e2e8f0; }
+
+    .tree-item.selected {
+      background: #253344;
+      color: #93c5fd;
+    }
+
+    body.light-theme .tree-item.selected {
+      background: #dbeafe;
+      color: #1e40af;
+    }
+
+    .tree-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .mini-pill {
+      font-size: 10px;
+      padding: 1px 5px;
+      border-radius: 3px;
+      background: #252930;
+      border: 1px solid #363b44;
+      color: #cbd5e1;
+    }
+
+    body.light-theme .mini-pill {
+      background: #ffffff;
+      border-color: #cbd5e1;
+      color: #334155;
+    }
+
+    /* Center 3D Viewport */
+    .viewport-wrap {
+      flex: 1;
+      position: relative;
+      background: #0d0f12;
+      overflow: hidden;
+    }
+
+    body.light-theme .viewport-wrap {
+      background: #e2e8f0;
+    }
+
+    body:fullscreen .viewport-wrap,
+    body:-webkit-full-screen .viewport-wrap {
+      background: #000000 !important;
+    }
+
+    #three-canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    /* Floating Section Box Control Drawer */
+    .section-box-drawer {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      width: 268px;
+      background: rgba(23, 26, 31, 0.94);
+      border: 1px solid #363b44;
+      border-radius: 6px;
+      padding: 10px 12px;
+      z-index: 15;
+      display: none;
+      flex-direction: column;
+      gap: 8px;
+      backdrop-filter: blur(6px);
+    }
+
+    body.light-theme .section-box-drawer {
+      background: rgba(255, 255, 255, 0.95);
+      border-color: #cbd5e1;
+    }
+
+    .section-box-drawer.visible {
+      display: flex;
+    }
+
+    .drawer-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      font-weight: 600;
+      border-bottom: 1px solid #2a2e35;
+      padding-bottom: 6px;
+    }
+
+    body.light-theme .drawer-header {
+      border-bottom-color: #e2e8f0;
+    }
+
+    .axis-group {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .axis-label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      color: #94a3b8;
+    }
+
+    .dual-slider {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+    }
+
+    .dual-slider input[type="range"] {
+      width: 100%;
+      accent-color: #60a5fa;
+      cursor: pointer;
+    }
+
+    .drawer-footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-top: 4px;
+      font-size: 11px;
+    }
+
+    /* Floating Viewport Navigation Pill (Middle-Right) */
+    .nav-pill {
+      position: absolute;
+      top: 118px;
+      right: 14px;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px 6px;
+      background: rgba(23, 26, 31, 0.9);
+      border: 1px solid #363b44;
+      border-radius: 6px;
+      z-index: 12;
+    }
+
+    body.light-theme .nav-pill {
+      background: rgba(255, 255, 255, 0.92);
+      border-color: #cbd5e1;
+    }
+
+    .pill-btn {
+      background: transparent;
+      border: 1px solid transparent;
+      color: #cbd5e1;
+      font-size: 11px;
+      padding: 4px 7px;
+      border-radius: 4px;
+      cursor: pointer;
+    }
+
+    .pill-btn:hover { background: #2a2e35; }
+    .pill-btn.active {
+      background: #2b4c6f;
+      border-color: #4a7db3;
+      color: #ffffff;
+    }
+
+    body.light-theme .pill-btn { color: #334155; }
+    body.light-theme .pill-btn:hover { background: #e2e8f0; }
+
+    /* Right Sidebar: Element Inspector */
+    .sidebar-right {
+      width: 240px;
+      background: #171a1f;
+      border-left: 1px solid #2a2e35;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    body.light-theme .sidebar-right {
+      background: #f8fafc;
+      border-left-color: #cbd5e1;
+    }
+
+    .prop-row {
+      border-bottom: 1px solid #242830;
+      padding-bottom: 6px;
+    }
+
+    body.light-theme .prop-row {
+      border-bottom-color: #e2e8f0;
+    }
+
+    .prop-key {
+      font-size: 11px;
+      color: #94a3b8;
+    }
+
+    .prop-val {
+      font-size: 12px;
+      font-weight: 500;
+      margin-top: 2px;
+    }
+
+    /* Status Footer */
+    .status-bar {
+      padding: 5px 14px;
+      font-size: 11px;
+      color: #94a3b8;
+      background: #1b1e23;
+      border-top: 1px solid #2a2e35;
+      display: flex;
+      justify-content: space-between;
+    }
+
+    body.light-theme .status-bar {
+      background: #ffffff;
+      border-top-color: #cbd5e1;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Top Toolbar -->
+  <div class="top-bar">
+    <div class="bar-group">
+      <span class="brand-title">BIM Review Dashboard</span>
+      <span class="badge">GitHub Pages · WebGL Section Box</span>
+    </div>
+
+    <div class="bar-group">
+      <label class="btn" for="model-file-input">
+        Open GLB / OBJ / STL
+        <input type="file" id="model-file-input" accept=".glb,.gltf,.obj,.stl" hidden />
+      </label>
+
+      <button type="button" class="btn active" id="btn-section-box" onclick="toggleSectionBox()">
+        Section Box
+      </button>
+
+      <button type="button" class="btn" onclick="resetView()">
+        Reset View
+      </button>
+
+      <button type="button" class="btn" onclick="toggleTheme()">
+        Theme
+      </button>
+
+      <button type="button" class="btn" onclick="toggleFullscreen()">
+        Full Screen
+      </button>
+    </div>
+  </div>
+
+  <!-- Main 3-Column Workspace -->
+  <div class="workspace">
+
+    <!-- Left Panel: Spatial Model Tree -->
+    <aside class="sidebar-left">
+      <div>
+        <div class="panel-heading">Active File</div>
+        <div class="tree-item selected">
+          <span>CASA-STR-Frame.bim</span>
+        </div>
+      </div>
+
+      <div>
+        <div class="panel-heading">Model Storeys (Click to Crop)</div>
+        <ul class="tree-list" id="storey-tree">
+          <li class="tree-item" onclick="cropToStorey('all')">
+            <span>All Storeys (Full Model)</span>
+            <span class="mini-pill">Reset</span>
+          </li>
+          <li class="tree-item" onclick="cropToStorey('roof')">
+            <span>Roof Structure</span>
+            <span class="mini-pill">Z: +10.8m</span>
+          </li>
+          <li class="tree-item" onclick="cropToStorey('level2')">
+            <span>Level 2</span>
+            <span class="mini-pill">Z: +7.2m</span>
+          </li>
+          <li class="tree-item" onclick="cropToStorey('level1')">
+            <span>Level 1</span>
+            <span class="mini-pill">Z: +3.6m</span>
+          </li>
+          <li class="tree-item" onclick="cropToStorey('ground')">
+            <span>Ground Floor & Plinth</span>
+            <span class="mini-pill">Z: 0.0m</span>
+          </li>
+        </ul>
+      </div>
+
+      <div>
+        <div class="panel-heading">Section Presets</div>
+        <ul class="tree-list">
+          <li class="tree-item" onclick="applyPreset('cutaway-x')">
+            <span>Longitudinal Section (X-Cut)</span>
+          </li>
+          <li class="tree-item" onclick="applyPreset('cutaway-z')">
+            <span>Transverse Section (Z-Cut)</span>
+          </li>
+          <li class="tree-item" onclick="applyPreset('corner-core')">
+            <span>Stair & Core Cutaway</span>
+          </li>
+        </ul>
+      </div>
+    </aside>
+
+    <!-- Center 3D Viewport -->
+    <main class="viewport-wrap" id="viewport-wrap">
+      <canvas id="three-canvas"></canvas>
+
+      <!-- Section Box Floating Controls -->
+      <div class="section-box-drawer visible" id="section-box-drawer">
+        <div class="drawer-header">
+          <span>3D Section Box (6 Planes)</span>
+          <button type="button" class="mini-pill" style="cursor:pointer;" onclick="resetSectionBox()">Reset Box</button>
+        </div>
+
+        <div class="axis-group">
+          <div class="axis-label">
+            <span>X-Axis (Length Min / Max)</span>
+            <span id="val-x">-16.0m / +16.0m</span>
+          </div>
+          <div class="dual-slider">
+            <input type="range" id="x-min" min="-16" max="15" step="0.5" value="-16" oninput="updateSectionBox()" />
+            <input type="range" id="x-max" min="-15" max="16" step="0.5" value="16" oninput="updateSectionBox()" />
+          </div>
+        </div>
+
+        <div class="axis-group">
+          <div class="axis-label">
+            <span>Y-Axis Elevation (Bottom / Top)</span>
+            <span id="val-y">-1.0m / +14.0m</span>
+          </div>
+          <div class="dual-slider">
+            <input type="range" id="y-min" min="-1" max="13" step="0.2" value="-1" oninput="updateSectionBox()" />
+            <input type="range" id="y-max" min="0" max="14" step="0.2" value="14" oninput="updateSectionBox()" />
+          </div>
+        </div>
+
+        <div class="axis-group">
+          <div class="axis-label">
+            <span>Z-Axis (Width Min / Max)</span>
+            <span id="val-z">-11.0m / +11.0m</span>
+          </div>
+          <div class="dual-slider">
+            <input type="range" id="z-min" min="-11" max="10" step="0.5" value="-11" oninput="updateSectionBox()" />
+            <input type="range" id="z-max" min="-10" max="11" step="0.5" value="11" oninput="updateSectionBox()" />
+          </div>
+        </div>
+
+        <div class="drawer-footer">
+          <label style="display:flex; align-items:center; gap:5px; cursor:pointer;">
+            <input type="checkbox" id="chk-box-wire" checked onchange="toggleBoxHelper(this.checked)" />
+            Show Section Box Frame
+          </label>
+          <span style="color:#94a3b8;">Click element to inspect</span>
+        </div>
+      </div>
+
+      <!-- Floating Viewport Navigation Pill -->
+      <div class="nav-pill">
+        <button type="button" class="pill-btn" id="btn-ortho" onclick="toggleProjection()" title="Perspective / Orthographic">Ortho</button>
+        <button type="button" class="pill-btn active" id="pill-sec" onclick="toggleSectionBox()" title="Toggle Section Box">Section</button>
+        <button type="button" class="pill-btn" id="btn-wire" onclick="toggleWireframe()" title="Toggle X-Ray / Ghosted">X-Ray</button>
+        <button type="button" class="pill-btn" onclick="resetView()" title="Zoom to Fit">Fit</button>
+      </div>
+    </main>
+
+    <!-- Right Panel: Element Inspector -->
+    <aside class="sidebar-right">
+      <div class="panel-heading">Element Inspector</div>
+
+      <div class="prop-row">
+        <div class="prop-key">IFC Class</div>
+        <div class="prop-val" id="prop-class">IfcWallStandardCase</div>
+      </div>
+
+      <div class="prop-row">
+        <div class="prop-key">Type / Mark</div>
+        <div class="prop-val" id="prop-type">Exterior RC Wall MW 300</div>
+      </div>
+
+      <div class="prop-row">
+        <div class="prop-key">Storey Level</div>
+        <div class="prop-val" id="prop-storey">Level 1 (+3.60 m)</div>
+      </div>
+
+      <div class="prop-row">
+        <div class="prop-key">Dimensions / Volume</div>
+        <div class="prop-val" id="prop-vol">H: 3,600 mm · 13.43 m³</div>
+      </div>
+
+      <div class="prop-row">
+        <div class="prop-key">Material</div>
+        <div class="prop-val" id="prop-mat">Reinforced Concrete C30/37</div>
+      </div>
+    </aside>
+
+  </div>
+
+  <!-- Bottom Status Bar -->
+  <div class="status-bar">
+    <span id="status-left">Engine: WebGL Three.js + 6-Plane Section Box · Click any member to inspect</span>
+    <span id="status-right">ViewCube: Top-Right (Drag to Orbit, Click Face to Snap)</span>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { ViewHelper } from 'three/addons/helpers/ViewHelper.js';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
+    import { STLLoader } from 'three/addons/loaders/STLLoader.js';
+
+    // 1. Scene, Renderer (with Local Clipping Enabled), and Cameras
+    const canvas = document.getElementById('three-canvas');
+    const wrap = document.getElementById('viewport-wrap');
+
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(wrap.clientWidth, wrap.clientHeight);
+    renderer.localClippingEnabled = true;
+    renderer.autoClear = false;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0d0f12);
+
+    const aspect = wrap.clientWidth / wrap.clientHeight;
+    const perspCamera = new THREE.PerspectiveCamera(45, aspect, 0.1, 500);
+    perspCamera.position.set(24, 18, 26);
+
+    const frustumSize = 28;
+    const orthoCamera = new THREE.OrthographicCamera(
+      (-frustumSize * aspect) / 2,
+      (frustumSize * aspect) / 2,
+      frustumSize / 2,
+      -frustumSize / 2,
+      -100,
+      500
+    );
+    orthoCamera.position.copy(perspCamera.position);
+
+    let activeCamera = perspCamera;
+    let controls = new OrbitControls(activeCamera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.target.set(0, 5, 0);
+
+    // 2. ViewCube Gizmo (Top-Right Corner)
+    const viewHelper = new ViewHelper(activeCamera, renderer.domElement);
+    viewHelper.controls = controls;
+    viewHelper.center = controls.target;
+
+    // 3. Lighting & Ground Grid
+    scene.add(new THREE.AmbientLight(0xffffff, 0.75));
+    const dirLight = new THREE.DirectionalLight(0xffffff, 1.1);
+    dirLight.position.set(25, 40, 20);
+    scene.add(dirLight);
+
+    const grid = new THREE.GridHelper(44, 44, 0x2d333b, 0x1c2026);
+    scene.add(grid);
+
+    // 4. Six Clipping Planes for the 3D Section Box
+    const clipPlanes = [
+      new THREE.Plane(new THREE.Vector3(1, 0, 0), 16),   // X Min
+      new THREE.Plane(new THREE.Vector3(-1, 0, 0), 16),  // X Max
+      new THREE.Plane(new THREE.Vector3(0, 1, 0), 1),    // Y Min (Bottom)
+      new THREE.Plane(new THREE.Vector3(0, -1, 0), 14),  // Y Max (Top)
+      new THREE.Plane(new THREE.Vector3(0, 0, 1), 11),   // Z Min
+      new THREE.Plane(new THREE.Vector3(0, 0, -1), 11)   // Z Max
+    ];
+
+    let sectionBoxEnabled = true;
+    let xrayMode = false;
+
+    // Visual Wireframe Box representing the Section Box bounds
+    const boxGeom = new THREE.BoxGeometry(1, 1, 1);
+    const boxEdges = new THREE.EdgesGeometry(boxGeom);
+    const sectionBoxWire = new THREE.LineSegments(
+      boxEdges,
+      new THREE.LineBasicMaterial({ color: 0x60a5fa })
+    );
+    scene.add(sectionBoxWire);
+
+    // 5. Build Sample 3-Storey Reinforced Concrete & Glazed BIM Model
+    const modelGroup = new THREE.Group();
+    scene.add(modelGroup);
+
+    const selectableMeshes = [];
+    let selectedMesh = null;
+    let originalSelectedMat = null;
+
+    const highlightMat = new THREE.MeshStandardMaterial({
+      color: 0x3b82f6,
+      roughness: 0.35,
+      clippingPlanes: clipPlanes
+    });
+
+    function createBimMaterial(colorHex, opacity = 1.0) {
+      return new THREE.MeshStandardMaterial({
+        color: colorHex,
+        roughness: 0.65,
+        metalness: 0.1,
+        transparent: opacity < 1.0,
+        opacity: opacity,
+        side: THREE.DoubleSide,
+        clippingPlanes: clipPlanes,
+        clipShadows: true
+      });
+    }
+
+    function addBimElement(geom, mat, pos, meta) {
+      const mesh = new THREE.Mesh(geom, mat);
+      mesh.position.set(...pos);
+      mesh.userData = meta;
+
+      // Crisp CAD edges
+      const edges = new THREE.LineSegments(
+        new THREE.EdgesGeometry(geom),
+        new THREE.LineBasicMaterial({
+          color: 0x1e242b,
+          clippingPlanes: clipPlanes
+        })
+      );
+      mesh.add(edges);
+
+      modelGroup.add(mesh);
+      selectableMeshes.push(mesh);
+      return mesh;
+    }
+
+    function buildSampleBimBuilding() {
+      const concreteMat = createBimMaterial(0x94a3b8, 1.0);
+      const slabMat = createBimMaterial(0x64748b, 1.0);
+      const wallMat = createBimMaterial(0xcbd5e1, 1.0);
+      const glassMat = createBimMaterial(0x38bdf8, 0.28);
+
+      // Foundation Plinth
+      addBimElement(
+        new THREE.BoxGeometry(28, 0.8, 18),
+        slabMat,
+        [0, 0.4, 0],
+        {
+          ifcClass: 'IfcFooting / IfcSlab',
+          type: 'Raft Foundation Plinth 800mm',
+          storey: 'Ground Floor (0.00 m)',
+          vol: '28.0m × 18.0m · 403.20 m³',
+          mat: 'Reinforced Concrete C35/45'
+        }
+      );
+
+      const storeys = [
+        { name: 'Ground Floor (+0.80 m)', y: 0.8, h: 3.6 },
+        { name: 'Level 1 (+4.40 m)', y: 4.4, h: 3.6 },
+        { name: 'Level 2 (+8.00 m)', y: 8.0, h: 3.6 }
+      ];
+
+      const colX = [-12, -6, 0, 6, 12];
+      const colZ = [-7, 0, 7];
+
+      storeys.forEach((st, idx) => {
+        // Structural RC Columns
+        colX.forEach(x => {
+          colZ.forEach(z => {
+            addBimElement(
+              new THREE.BoxGeometry(0.55, st.h, 0.55),
+              concreteMat,
+              [x, st.y + st.h / 2, z],
+              {
+                ifcClass: 'IfcColumn',
+                type: 'RC Column 550×550',
+                storey: st.name,
+                vol: `H: 3,600 mm · 1.09 m³`,
+                mat: 'Reinforced Concrete C30/37'
+              }
+            );
+          });
+        });
+
+        // Floor / Roof Slab
+        addBimElement(
+          new THREE.BoxGeometry(25, 0.3, 15),
+          slabMat,
+          [0, st.y + st.h + 0.15, 0],
+          {
+            ifcClass: 'IfcSlab',
+            type: idx === 2 ? 'Roof Structural Slab 300mm' : 'Suspended RC Slab 300mm',
+            storey: st.name,
+            vol: '25.0m × 15.0m · 112.50 m³',
+            mat: 'Reinforced Concrete C30/37'
+          }
+        );
+
+        // Exterior RC Shear Wall Bay
+        addBimElement(
+          new THREE.BoxGeometry(0.3, st.h, 7),
+          wallMat,
+          [-12, st.y + st.h / 2, -3.5],
+          {
+            ifcClass: 'IfcWallStandardCase',
+            type: 'Exterior RC Wall MW 300',
+            storey: st.name,
+            vol: 'H: 3,600 mm · 13.43 m³',
+            mat: 'Reinforced Concrete C30/37'
+          }
+        );
+
+        // Interior Core & Stair Shaft Walls
+        addBimElement(
+          new THREE.BoxGeometry(5.5, st.h, 0.25),
+          wallMat,
+          [-3, st.y + st.h / 2, 0],
+          {
+            ifcClass: 'IfcWall',
+            type: 'Core Shear Wall 250mm',
+            storey: st.name,
+            vol: 'H: 3,600 mm · 4.95 m³',
+            mat: 'Reinforced Concrete C30/37'
+          }
+        );
+
+        // Curtain Wall Glazing Facade
+        addBimElement(
+          new THREE.BoxGeometry(24, st.h - 0.2, 0.08),
+          glassMat,
+          [0, st.y + st.h / 2, 7.1],
+          {
+            ifcClass: 'IfcCurtainWall',
+            type: 'Double-Glazed Aluminum Facade',
+            storey: st.name,
+            vol: 'Area: 81.60 m²',
+            mat: 'Low-E Tempered Glass + Anodized Al'
+          }
+        );
+      });
+
+      // Roof Steel Pergola / Plant Frame
+      addBimElement(
+        new THREE.BoxGeometry(10, 1.4, 6),
+        concreteMat,
+        [-4, 12.6, -2],
+        {
+          ifcClass: 'IfcRoof / IfcBuildingElementProxy',
+          type: 'Roof Stair Overrun & Plant Room',
+          storey: 'Roof Structure (+11.90 m)',
+          vol: '10.0m × 6.0m · 84.00 m³',
+          mat: 'RC & Structural Steel S275'
+        }
+      );
+    }
+
+    buildSampleBimBuilding();
+
+    // 6. Section Box Update Logic
+    window.updateSectionBox = function () {
+      let xMin = parseFloat(document.getElementById('x-min').value);
+      let xMax = parseFloat(document.getElementById('x-max').value);
+      let yMin = parseFloat(document.getElementById('y-min').value);
+      let yMax = parseFloat(document.getElementById('y-max').value);
+      let zMin = parseFloat(document.getElementById('z-min').value);
+      let zMax = parseFloat(document.getElementById('z-max').value);
+
+      if (xMin >= xMax) xMin = xMax - 0.5;
+      if (yMin >= yMax) yMin = yMax - 0.2;
+      if (zMin >= zMax) zMin = zMax - 0.5;
+
+      document.getElementById('val-x').textContent = `${xMin.toFixed(1)}m / +${xMax.toFixed(1)}m`;
+      document.getElementById('val-y').textContent = `${yMin.toFixed(1)}m / +${yMax.toFixed(1)}m`;
+      document.getElementById('val-z').textContent = `${zMin.toFixed(1)}m / +${zMax.toFixed(1)}m`;
+
+      // Update Three.js clipping plane constants
+      clipPlanes[0].constant = -xMin; // x >= xMin
+      clipPlanes[1].constant = xMax;  // x <= xMax
+      clipPlanes[2].constant = -yMin; // y >= yMin
+      clipPlanes[3].constant = yMax;  // y <= yMax
+      clipPlanes[4].constant = -zMin; // z >= zMin
+      clipPlanes[5].constant = zMax;  // z <= zMax
+
+      // Sync visible wireframe box dimensions & center
+      const sx = xMax - xMin;
+      const sy = yMax - yMin;
+      const sz = zMax - zMin;
+      sectionBoxWire.scale.set(sx, sy, sz);
+      sectionBoxWire.position.set((xMin + xMax) / 2, (yMin + yMax) / 2, (zMin + zMax) / 2);
+    };
+
+    window.toggleSectionBox = function () {
+      sectionBoxEnabled = !sectionBoxEnabled;
+      renderer.localClippingEnabled = sectionBoxEnabled;
+      sectionBoxWire.visible = sectionBoxEnabled && document.getElementById('chk-box-wire').checked;
+
+      document.getElementById('section-box-drawer').classList.toggle('visible', sectionBoxEnabled);
+      document.getElementById('btn-section-box').classList.toggle('active', sectionBoxEnabled);
+      document.getElementById('pill-sec').classList.toggle('active', sectionBoxEnabled);
+    };
+
+    window.toggleBoxHelper = function (visible) {
+      sectionBoxWire.visible = sectionBoxEnabled && visible;
+    };
+
+    window.resetSectionBox = function () {
+      document.getElementById('x-min').value = -16;
+      document.getElementById('x-max').value = 16;
+      document.getElementById('y-min').value = -1;
+      document.getElementById('y-max').value = 14;
+      document.getElementById('z-min').value = -11;
+      document.getElementById('z-max').value = 11;
+      updateSectionBox();
+    };
+
+    // Quick Storey Isolation via Section Box
+    window.cropToStorey = function (level) {
+      if (!sectionBoxEnabled) toggleSectionBox();
+      resetSectionBox();
+
+      const ranges = {
+        all: [-1, 14],
+        ground: [-1, 4.4],
+        level1: [4.3, 8.0],
+        level2: [7.9, 11.7],
+        roof: [11.5, 14.0]
+      };
+      const [minY, maxY] = ranges[level] || [-1, 14];
+      document.getElementById('y-min').value = minY;
+      document.getElementById('y-max').value = maxY;
+      updateSectionBox();
+    };
+
+    // Architectural / Structural Section Cut Presets
+    window.applyPreset = function (preset) {
+      if (!sectionBoxEnabled) toggleSectionBox();
+      resetSectionBox();
+
+      if (preset === 'cutaway-x') {
+        document.getElementById('x-max').value = 2.5;
+      } else if (preset === 'cutaway-z') {
+        document.getElementById('z-max').value = 1.5;
+      } else if (preset === 'corner-core') {
+        document.getElementById('x-min').value = -9.0;
+        document.getElementById('x-max').value = 3.0;
+        document.getElementById('y-max').value = 8.2;
+        document.getElementById('z-max').value = 3.5;
+      }
+      updateSectionBox();
+    };
+
+    // 7. Raycasting Element Selection -> Updates Right Inspector Panel
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+
+    canvas.addEventListener('pointerdown', (e) => {
+      // Check if user clicked inside ViewCube top-right area
+      if (viewHelper.handleClick(e)) return;
+
+      const rect = canvas.getBoundingClientRect();
+      pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+
+      raycaster.setFromCamera(pointer, activeCamera);
+      const hits = raycaster.intersectObjects(selectableMeshes, false);
+
+      if (hits.length > 0) {
+        const hitMesh = hits[0].object;
+        if (selectedMesh && originalSelectedMat) {
+          selectedMesh.material = originalSelectedMat;
+        }
+        selectedMesh = hitMesh;
+        originalSelectedMat = hitMesh.material;
+        hitMesh.material = highlightMat;
+
+        const d = hitMesh.userData;
+        document.getElementById('prop-class').textContent = d.ifcClass || 'IfcBuildingElement';
+        document.getElementById('prop-type').textContent = d.type || 'Custom Element';
+        document.getElementById('prop-storey').textContent = d.storey || 'Model Root';
+        document.getElementById('prop-vol').textContent = d.vol || '—';
+        document.getElementById('prop-mat').textContent = d.mat || '—';
+      }
+    });
+
+    // 8. Load Local .GLB / .GLTF / .OBJ / .STL Files & Auto-Fit Section Box
+    document.getElementById('model-file-input').addEventListener('change', (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+
+      const ext = file.name.split('.').pop().toLowerCase();
+      const url = URL.createObjectURL(file);
+
+      const applyClippingToLoaded = (rootObj) => {
+        // Clear previous model
+        while (modelGroup.children.length) modelGroup.remove(modelGroup.children[0]);
+        selectableMeshes.length = 0;
+
+        // Normalize scale & center to fit section box cleanly
+        const box = new THREE.Box3().setFromObject(rootObj);
+        const size = box.getSize(new THREE.Vector3());
+        const maxDim = Math.max(size.x, size.y, size.z) || 1;
+        const scale = 22 / maxDim;
+        rootObj.scale.multiplyScalar(scale);
+
+        const scaledBox = new THREE.Box3().setFromObject(rootObj);
+        const center = scaledBox.getCenter(new THREE.Vector3());
+        rootObj.position.sub(center);
+        rootObj.position.y += (scaledBox.max.y - scaledBox.min.y) / 2;
+
+        rootObj.traverse((child) => {
+          if (child.isMesh) {
+            child.material = createBimMaterial(0x94a3b8, 1.0);
+            child.userData = {
+              ifcClass: 'ImportedMesh',
+              type: child.name || file.name,
+              storey: 'Imported Model',
+              vol: `Scale: ${scale.toFixed(2)}x`,
+              mat: ext.toUpperCase()
+            };
+            selectableMeshes.push(child);
+          }
+        });
+
+        modelGroup.add(rootObj);
+        resetSectionBox();
+        document.getElementById('status-left').textContent = `Loaded: ${file.name} · Section Box active`;
+      };
+
+      if (ext === 'glb' || ext === 'gltf') {
+        new GLTFLoader().load(url, (gltf) => applyClippingToLoaded(gltf.scene));
+      } else if (ext === 'obj') {
+        new OBJLoader().load(url, (obj) => applyClippingToLoaded(obj));
+      } else if (ext === 'stl') {
+        new STLLoader().load(url, (geom) => {
+          const mesh = new THREE.Mesh(geom);
+          applyClippingToLoaded(mesh);
+        });
+      }
+    });
+
+    // 9. Camera, X-Ray, Theme & Fullscreen Controls
+    window.toggleProjection = function () {
+      const pos = activeCamera.position.clone();
+      const target = controls.target.clone();
+      controls.dispose();
+
+      const isOrtho = activeCamera === perspCamera;
+      activeCamera = isOrtho ? orthoCamera : perspCamera;
+      activeCamera.position.copy(pos);
+
+      controls = new OrbitControls(activeCamera, renderer.domElement);
+      controls.enableDamping = true;
+      controls.target.copy(target);
+      viewHelper.controls = controls;
+      document.getElementById('btn-ortho').classList.toggle('active', isOrtho);
+    };
+
+    window.toggleWireframe = function () {
+      xrayMode = !xrayMode;
+      selectableMeshes.forEach(m => {
+        if (m !== selectedMesh) {
+          m.material.transparent = xrayMode || m.userData.ifcClass === 'IfcCurtainWall';
+          m.material.opacity = xrayMode ? 0.25 : (m.userData.ifcClass === 'IfcCurtainWall' ? 0.28 : 1.0);
+          m.material.needsUpdate = true;
+        }
+      });
+      document.getElementById('btn-wire').classList.toggle('active', xrayMode);
+    };
+
+    window.resetView = function () {
+      activeCamera.position.set(24, 18, 26);
+      controls.target.set(0, 5, 0);
+      controls.update();
+    };
+
+    window.toggleTheme = function () {
+      const isLight = document.body.classList.toggle('light-theme');
+      scene.background = new THREE.Color(isLight ? 0xe2e8f0 : 0x0d0f12);
+    };
+
+    window.toggleFullscreen = function () {
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen().then(() => {
+          scene.background = new THREE.Color(0x000000);
+        }).catch(() => {});
+      } else {
+        document.exitFullscreen().catch(() => {});
+      }
+    };
+
+    document.addEventListener('fullscreenchange', () => {
+      if (!document.fullscreenElement) {
+        const isLight = document.body.classList.contains('light-theme');
+        scene.background = new THREE.Color(isLight ? 0xe2e8f0 : 0x0d0f12);
+      }
+    });
+
+    window.addEventListener('resize', () => {
+      const w = wrap.clientWidth;
+      const h = wrap.clientHeight;
+      const asp = w / h;
+      perspCamera.aspect = asp;
+      perspCamera.updateProjectionMatrix();
+
+      orthoCamera.left = (-frustumSize * asp) / 2;
+      orthoCamera.right = (frustumSize * asp) / 2;
+      orthoCamera.updateProjectionMatrix();
+
+      renderer.setSize(w, h);
+    });
+
+    // Initialize Section Box bounds & render loop
+    updateSectionBox();
+    const clock = new THREE.Clock();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const delta = clock.getDelta();
+      controls.update();
+      if (viewHelper.animating) viewHelper.update(delta);
+
+      renderer.clear();
+      renderer.render(scene, activeCamera);
+      viewHelper.render(renderer);
+    }
+    animate();
+  </script>
+</body>
+</html>

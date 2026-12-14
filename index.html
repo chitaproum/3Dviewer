@@ -3,1096 +3,1788 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>BIM Review Dashboard — 3D Section Box & Model Inspector</title>
+  <title>Engineering Drawing Register & Title Block Extractor</title>
 
-  <!-- Three.js & Loaders for Real-Time 6-Plane Section Box + ViewCube -->
-  <script type="importmap">
-    {
-      "imports": {
-        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
-        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
-      }
-    }
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+        },
+      },
+    };
   </script>
 
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <!-- PDF.js (v3.11.174) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+
+  <!-- Tesseract.js (v5 OCR Fallback for Scanned Raster Drawings) -->
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+
+  <!-- SheetJS (xlsx v0.18.5) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+
   <style>
-    * { box-sizing: border-box; }
-
-    body {
-      margin: 0;
-      height: 100vh;
-      display: flex;
-      flex-direction: column;
-      background: #141619;
-      color: #e2e8f0;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      overflow: hidden;
+    /* Blueprint CAD grid background for inspector viewport */
+    .cad-viewport-bg {
+      background-color: #0f172a;
+      background-image:
+        linear-gradient(to right, rgba(56, 189, 248, 0.06) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(56, 189, 248, 0.06) 1px, transparent 1px);
+      background-size: 24px 24px;
     }
 
-    body.light-theme {
+    /* Green flash highlight when a cell is updated via manual tagging */
+    @keyframes cellUpdateFlash {
+      0% {
+        background-color: #bbf7d0;
+        box-shadow: 0 0 0 2px #16a34a;
+      }
+      70% {
+        background-color: #dcfce7;
+        box-shadow: 0 0 0 1px #22c55e;
+      }
+      100% {
+        background-color: transparent;
+        box-shadow: none;
+      }
+    }
+    .flash-updated {
+      animation: cellUpdateFlash 1.5s ease-out;
+    }
+
+    /* Custom subtle scrollbars */
+    ::-webkit-scrollbar {
+      width: 7px;
+      height: 7px;
+    }
+    ::-webkit-scrollbar-track {
       background: #f1f5f9;
-      color: #1e293b;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
     }
 
-    /* Top Dashboard Header */
-    .top-bar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 8px 14px;
-      background: #1b1e23;
-      border-bottom: 1px solid #2a2e35;
-      gap: 10px;
-      flex-wrap: wrap;
-    }
-
-    body.light-theme .top-bar {
-      background: #ffffff;
-      border-bottom-color: #cbd5e1;
-    }
-
-    .bar-group {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      flex-wrap: wrap;
-    }
-
-    .brand-title {
-      font-size: 13px;
-      font-weight: 600;
-      letter-spacing: 0.02em;
-    }
-
-    .badge {
-      font-size: 11px;
-      padding: 2px 8px;
-      border-radius: 4px;
-      background: #252930;
-      color: #94a3b8;
-      border: 1px solid #363b44;
-    }
-
-    body.light-theme .badge {
-      background: #f1f5f9;
-      color: #475569;
-      border-color: #cbd5e1;
-    }
-
-    .btn {
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-      height: 28px;
-      padding: 0 10px;
-      font-size: 12px;
-      font-weight: 500;
-      color: #e2e8f0;
-      background: #252930;
-      border: 1px solid #363b44;
-      border-radius: 4px;
-      cursor: pointer;
-      user-select: none;
-    }
-
-    .btn:hover { background: #303640; }
-
-    .btn.active {
-      background: #2b4c6f;
-      border-color: #4a7db3;
-      color: #ffffff;
-    }
-
-    body.light-theme .btn {
-      color: #1e293b;
-      background: #ffffff;
-      border-color: #cbd5e1;
-    }
-
-    body.light-theme .btn:hover { background: #f8fafc; }
-    body.light-theme .btn.active {
-      background: #1e3a5f;
-      border-color: #1e3a5f;
-      color: #ffffff;
-    }
-
-    /* Main 3-Column Workspace */
-    .workspace {
-      flex: 1;
-      display: flex;
-      min-height: 0;
-      position: relative;
-    }
-
-    /* Left Sidebar: File Explorer & Storey Model Tree */
-    .sidebar-left {
-      width: 245px;
-      background: #171a1f;
-      border-right: 1px solid #2a2e35;
-      display: flex;
-      flex-direction: column;
-      overflow-y: auto;
-      padding: 10px;
-      gap: 14px;
-    }
-
-    body.light-theme .sidebar-left {
-      background: #f8fafc;
-      border-right-color: #cbd5e1;
-    }
-
-    .panel-heading {
-      font-size: 11px;
-      font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-      color: #94a3b8;
-      margin-bottom: 6px;
-    }
-
-    .tree-list {
-      list-style: none;
-      margin: 0;
-      padding: 0;
-      display: flex;
-      flex-direction: column;
-      gap: 3px;
-    }
-
-    .tree-item {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 5px 8px;
-      font-size: 12px;
-      border-radius: 4px;
-      cursor: pointer;
-    }
-
-    .tree-item:hover { background: #23272f; }
-    body.light-theme .tree-item:hover { background: #e2e8f0; }
-
-    .tree-item.selected {
-      background: #253344;
-      color: #93c5fd;
-    }
-
-    body.light-theme .tree-item.selected {
-      background: #dbeafe;
-      color: #1e40af;
-    }
-
-    .tree-actions {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-    }
-
-    .mini-pill {
-      font-size: 10px;
-      padding: 1px 5px;
-      border-radius: 3px;
-      background: #252930;
-      border: 1px solid #363b44;
-      color: #cbd5e1;
-    }
-
-    body.light-theme .mini-pill {
-      background: #ffffff;
-      border-color: #cbd5e1;
-      color: #334155;
-    }
-
-    /* Center 3D Viewport */
-    .viewport-wrap {
-      flex: 1;
-      position: relative;
-      background: #0d0f12;
-      overflow: hidden;
-    }
-
-    body.light-theme .viewport-wrap {
-      background: #e2e8f0;
-    }
-
-    body:fullscreen .viewport-wrap,
-    body:-webkit-full-screen .viewport-wrap {
-      background: #000000 !important;
-    }
-
-    #three-canvas {
-      width: 100%;
-      height: 100%;
-      display: block;
-    }
-
-    /* Floating Section Box Control Drawer */
-    .section-box-drawer {
-      position: absolute;
-      top: 12px;
-      left: 12px;
-      width: 268px;
-      background: rgba(23, 26, 31, 0.94);
-      border: 1px solid #363b44;
-      border-radius: 6px;
-      padding: 10px 12px;
-      z-index: 15;
-      display: none;
-      flex-direction: column;
-      gap: 8px;
-      backdrop-filter: blur(6px);
-    }
-
-    body.light-theme .section-box-drawer {
-      background: rgba(255, 255, 255, 0.95);
-      border-color: #cbd5e1;
-    }
-
-    .section-box-drawer.visible {
-      display: flex;
-    }
-
-    .drawer-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      font-size: 12px;
-      font-weight: 600;
-      border-bottom: 1px solid #2a2e35;
-      padding-bottom: 6px;
-    }
-
-    body.light-theme .drawer-header {
-      border-bottom-color: #e2e8f0;
-    }
-
-    .axis-group {
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-    }
-
-    .axis-label {
-      display: flex;
-      justify-content: space-between;
-      font-size: 11px;
-      color: #94a3b8;
-    }
-
-    .dual-slider {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 6px;
-    }
-
-    .dual-slider input[type="range"] {
-      width: 100%;
-      accent-color: #60a5fa;
-      cursor: pointer;
-    }
-
-    .drawer-footer {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding-top: 4px;
-      font-size: 11px;
-    }
-
-    /* Floating Viewport Navigation Pill (Middle-Right) */
-    .nav-pill {
-      position: absolute;
-      top: 118px;
-      right: 14px;
-      display: flex;
-      align-items: center;
-      gap: 4px;
-      padding: 4px 6px;
-      background: rgba(23, 26, 31, 0.9);
-      border: 1px solid #363b44;
-      border-radius: 6px;
-      z-index: 12;
-    }
-
-    body.light-theme .nav-pill {
-      background: rgba(255, 255, 255, 0.92);
-      border-color: #cbd5e1;
-    }
-
-    .pill-btn {
-      background: transparent;
-      border: 1px solid transparent;
-      color: #cbd5e1;
-      font-size: 11px;
-      padding: 4px 7px;
-      border-radius: 4px;
-      cursor: pointer;
-    }
-
-    .pill-btn:hover { background: #2a2e35; }
-    .pill-btn.active {
-      background: #2b4c6f;
-      border-color: #4a7db3;
-      color: #ffffff;
-    }
-
-    body.light-theme .pill-btn { color: #334155; }
-    body.light-theme .pill-btn:hover { background: #e2e8f0; }
-
-    /* Right Sidebar: Element Inspector */
-    .sidebar-right {
-      width: 240px;
-      background: #171a1f;
-      border-left: 1px solid #2a2e35;
-      padding: 12px;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
-
-    body.light-theme .sidebar-right {
-      background: #f8fafc;
-      border-left-color: #cbd5e1;
-    }
-
-    .prop-row {
-      border-bottom: 1px solid #242830;
-      padding-bottom: 6px;
-    }
-
-    body.light-theme .prop-row {
-      border-bottom-color: #e2e8f0;
-    }
-
-    .prop-key {
-      font-size: 11px;
-      color: #94a3b8;
-    }
-
-    .prop-val {
-      font-size: 12px;
-      font-weight: 500;
-      margin-top: 2px;
-    }
-
-    /* Status Footer */
-    .status-bar {
-      padding: 5px 14px;
-      font-size: 11px;
-      color: #94a3b8;
-      background: #1b1e23;
-      border-top: 1px solid #2a2e35;
-      display: flex;
-      justify-content: space-between;
-    }
-
-    body.light-theme .status-bar {
-      background: #ffffff;
-      border-top-color: #cbd5e1;
+    /* Formal Engineering Submittal Print Layout */
+    @media print {
+      @page {
+        size: A4 landscape;
+        margin: 12mm;
+      }
+      body {
+        background: #ffffff !important;
+        color: #0f172a !important;
+        overflow: visible !important;
+      }
+      .no-print {
+        display: none !important;
+      }
+      #print-submittal-sheet {
+        display: block !important;
+      }
     }
   </style>
 </head>
-<body>
+<body class="bg-slate-100 text-slate-900 font-sans antialiased selection:bg-indigo-100 selection:text-indigo-900">
 
-  <!-- Top Toolbar -->
-  <div class="top-bar">
-    <div class="bar-group">
-      <span class="brand-title">BIM Review Dashboard</span>
-      <span class="badge">GitHub Pages · WebGL Section Box</span>
+  <!-- ===================================================================== -->
+  <!-- TOP HEADER & GLOBAL TOOLBAR                                           -->
+  <!-- ===================================================================== -->
+  <header class="no-print sticky top-0 z-30 bg-slate-900 text-white border-b border-slate-800 shadow-md">
+    <div class="max-w-[1920px] mx-auto px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-3">
+      <!-- Brand & App Title -->
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-lg bg-indigo-600 flex items-center justify-center shadow-inner border border-indigo-400/30 shrink-0">
+          <i data-lucide="drafting-compass" class="w-5 h-5 text-white"></i>
+        </div>
+        <div>
+          <h1 class="text-sm sm:text-base font-bold tracking-tight text-white leading-tight">
+            Engineering Drawing Register & Title Block Extractor
+          </h1>
+          <p class="text-[11px] text-slate-400 hidden sm:block">
+            Client-Side CAD / As-Built PDF Scanner • Manual Zone Tagging • STR / ARC / MEP Register
+          </p>
+        </div>
+      </div>
+
+      <!-- Primary Action Buttons -->
+      <div class="flex flex-wrap items-center gap-2">
+        <!-- Hidden File Input -->
+        <input type="file" id="pdf-file-input" accept=".pdf,application/pdf" class="hidden" />
+
+        <!-- Upload PDF -->
+        <button onclick="document.getElementById('pdf-file-input').click()"
+          class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 active:bg-indigo-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition">
+          <i data-lucide="file-up" class="w-4 h-4"></i>
+          <span>Upload PDF</span>
+        </button>
+
+        <!-- Load Sample Structural/MEP Set -->
+        <button onclick="loadSampleDataset()"
+          class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 text-xs sm:text-sm font-medium transition">
+          <i data-lucide="layers" class="w-4 h-4 text-amber-400"></i>
+          <span>Load Sample Structural/MEP Set</span>
+        </button>
+
+        <div class="h-5 w-px bg-slate-700 mx-0.5 hidden md:block"></div>
+
+        <!-- Export Excel (.xlsx) -->
+        <button onclick="exportToExcel()"
+          class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-semibold shadow-sm transition">
+          <i data-lucide="file-spreadsheet" class="w-4 h-4"></i>
+          <span>Export Excel (.xlsx)</span>
+        </button>
+
+        <!-- Print Submittal -->
+        <button onclick="printSubmittal()"
+          class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs sm:text-sm font-medium transition">
+          <i data-lucide="printer" class="w-4 h-4 text-slate-300"></i>
+          <span class="hidden sm:inline">Print Submittal</span>
+        </button>
+      </div>
     </div>
 
-    <div class="bar-group">
-      <label class="btn" for="model-file-input">
-        Open GLB / OBJ / STL
-        <input type="file" id="model-file-input" accept=".glb,.gltf,.obj,.stl" hidden />
-      </label>
-
-      <button type="button" class="btn active" id="btn-section-box" onclick="toggleSectionBox()">
-        Section Box
-      </button>
-
-      <button type="button" class="btn" onclick="resetView()">
-        Reset View
-      </button>
-
-      <button type="button" class="btn" onclick="toggleTheme()">
-        Theme
-      </button>
-
-      <button type="button" class="btn" onclick="toggleFullscreen()">
-        Full Screen
-      </button>
+    <!-- Batch Extraction / OCR Progress Bar -->
+    <div id="progress-container" class="hidden bg-slate-950 border-t border-slate-800 px-4 py-1.5">
+      <div class="max-w-[1920px] mx-auto flex items-center gap-3 text-xs">
+        <i data-lucide="loader-2" class="w-3.5 h-3.5 text-indigo-400 animate-spin shrink-0"></i>
+        <span id="progress-text" class="text-slate-300 font-medium truncate">Processing PDF pages...</span>
+        <div class="flex-1 h-1.5 bg-slate-800 rounded-full overflow-hidden max-w-md">
+          <div id="progress-fill" class="h-full bg-indigo-500 transition-all duration-200" style="width: 0%"></div>
+        </div>
+        <span id="progress-pct" class="font-mono text-indigo-300 text-[11px]">0%</span>
+      </div>
     </div>
-  </div>
+  </header>
 
-  <!-- Main 3-Column Workspace -->
-  <div class="workspace">
+  <!-- ===================================================================== -->
+  <!-- MAIN RESPONSIVE SPLIT-SCREEN WORKSPACE                                -->
+  <!-- ===================================================================== -->
+  <main class="no-print max-w-[1920px] mx-auto p-3 sm:p-4">
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
 
-    <!-- Left Panel: Spatial Model Tree -->
-    <aside class="sidebar-left">
+      <!-- ================================================================= -->
+      <!-- LEFT PANEL (~58% / 7 cols): DRAWING REGISTER DATA TABLE           -->
+      <!-- ================================================================= -->
+      <section class="lg:col-span-7 bg-white rounded-xl border border-slate-200 shadow-sm flex flex-col overflow-hidden">
+
+        <!-- Project & Discipline Summary Strip -->
+        <div class="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-2 text-xs">
+            <span class="font-bold text-slate-800 uppercase tracking-wide">Drawing Register</span>
+            <span id="active-file-badge" class="px-2 py-0.5 rounded-md bg-slate-200/80 text-slate-700 font-mono text-[11px]">
+              Sample Package (P26216)
+            </span>
+          </div>
+
+          <!-- Discipline & QA Counters -->
+          <div class="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
+            <span class="px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">
+              STR: <strong id="count-str">0</strong>
+            </span>
+            <span class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
+              ARC: <strong id="count-arc">0</strong>
+            </span>
+            <span class="px-2 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200">
+              MEP: <strong id="count-mep">0</strong>
+            </span>
+            <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-300">
+              Total: <strong id="count-total">0</strong>
+            </span>
+          </div>
+        </div>
+
+        <!-- QA Warning Banner (Shown automatically if duplicates/typos detected) -->
+        <div id="qa-banner" class="hidden px-4 py-2 bg-amber-50 border-b border-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div class="flex items-center gap-2 text-amber-900">
+            <i data-lucide="alert-triangle" class="w-4 h-4 text-amber-600 shrink-0"></i>
+            <span id="qa-banner-msg" class="font-medium">QA issues detected in drawing register.</span>
+          </div>
+          <button onclick="autoFixIssues()"
+            class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-semibold shadow-sm transition">
+            <i data-lucide="wand-2" class="w-3 h-3"></i>
+            <span>Auto-Fix Issues</span>
+          </button>
+        </div>
+
+        <!-- Filter & Search Controls -->
+        <div class="p-3 bg-white border-b border-slate-200 flex flex-wrap items-center gap-2">
+          <!-- Search Input -->
+          <div class="relative flex-1 min-w-[180px]">
+            <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2"></i>
+            <input type="text" id="search-input" oninput="renderTable()"
+              placeholder="Search Drawing No. or Drawing Title..."
+              class="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20" />
+          </div>
+
+          <!-- Discipline Filter -->
+          <select id="discipline-filter" onchange="renderTable()"
+            class="px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg font-medium text-slate-700 focus:outline-none focus:border-indigo-500">
+            <option value="ALL">All Disciplines (STR / ARC / MEP)</option>
+            <option value="STR">STR (Structure)</option>
+            <option value="ARC">ARC (Architect)</option>
+            <option value="MEP">MEP (MEP)</option>
+          </select>
+
+          <!-- QA Status Filter -->
+          <select id="qa-filter" onchange="renderTable()"
+            class="px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg font-medium text-slate-700 focus:outline-none focus:border-indigo-500">
+            <option value="ALL">QA: All</option>
+            <option value="OK">QA: OK</option>
+            <option value="WARNING">QA: Warning / Duplicate</option>
+          </select>
+
+          <!-- Add Row Button -->
+          <button onclick="addRow()"
+            class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition">
+            <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+            <span>Add Row</span>
+          </button>
+        </div>
+
+        <!-- Scrollable Table Container -->
+        <div class="overflow-x-auto overflow-y-auto max-h-[calc(100vh-235px)] min-h-[420px]">
+          <table class="w-full text-left border-collapse">
+            <thead class="bg-slate-100 text-slate-600 text-[10px] uppercase tracking-wider font-bold sticky top-0 z-10 border-b border-slate-200">
+              <tr>
+                <th class="py-2.5 px-2 w-12 text-center">PDF Pg</th>
+                <th class="py-2.5 px-2 w-16 text-center">Sheet No.</th>
+                <th class="py-2.5 px-2 w-24">Discipline</th>
+                <th class="py-2.5 px-2 w-40">Drawing No.</th>
+                <th class="py-2.5 px-2 min-w-[230px]">Drawing Title (Editable)</th>
+                <th class="py-2.5 px-2 w-28">QA Audit</th>
+                <th class="py-2.5 px-2 w-24 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="register-tbody" class="divide-y divide-slate-200 text-xs">
+              <!-- Rows injected by JS -->
+            </tbody>
+          </table>
+
+          <!-- Empty State -->
+          <div id="empty-state" class="hidden py-16 px-6 text-center">
+            <div class="w-12 h-12 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-3">
+              <i data-lucide="file-search" class="w-6 h-6"></i>
+            </div>
+            <p class="text-sm font-semibold text-slate-700">No drawing entries match your current filter</p>
+            <p class="text-xs text-slate-500 mt-1">Upload a multi-page CAD PDF or load the built-in Structural/MEP sample set.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================================================================= -->
+      <!-- RIGHT PANEL (~42% / 5 cols): TITLE BLOCK INSPECTOR & TAGGING      -->
+      <!-- ================================================================= -->
+      <section class="lg:col-span-5 bg-slate-900 rounded-xl border border-slate-800 shadow-sm flex flex-col overflow-hidden text-white">
+
+        <!-- Top Inspector Toolbar: Page Indicator & Zoom Controls -->
+        <div class="px-3 py-2 bg-slate-950 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <i data-lucide="scan" class="w-4 h-4 text-indigo-400"></i>
+            <span class="text-xs font-bold uppercase tracking-wider text-slate-200">Title Block Inspector</span>
+            <span id="inspector-page-indicator" class="px-2 py-0.5 rounded bg-slate-800 text-indigo-300 font-mono text-[11px]">
+              Page 1 of 8
+            </span>
+          </div>
+
+          <div class="flex items-center gap-1">
+            <button onclick="adjustZoom(-0.2)" class="p-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300" title="Zoom Out">
+              <i data-lucide="zoom-out" class="w-3.5 h-3.5"></i>
+            </button>
+            <span id="zoom-readout" class="font-mono text-[11px] text-slate-300 w-10 text-center">100%</span>
+            <button onclick="adjustZoom(0.2)" class="p-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300" title="Zoom In">
+              <i data-lucide="zoom-in" class="w-3.5 h-3.5"></i>
+            </button>
+            <button id="btn-zoom-tb" onclick="toggleZoomTitleBlock()"
+              class="ml-1 px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-300 text-[11px] font-semibold transition">
+              Zoom Title Block
+            </button>
+          </div>
+        </div>
+
+        <!-- Manual Tagging Mode Toolbar -->
+        <div class="px-3 py-2 bg-slate-900 border-b border-slate-800 flex flex-wrap items-center justify-between gap-1.5">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <!-- 1. Tag Drawing Name -->
+            <button id="btn-tag-title" onclick="activateTaggingMode('title')"
+              class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold shadow-sm transition">
+              <i data-lucide="crosshair" class="w-3.5 h-3.5"></i>
+              <span>Tag Drawing Name</span>
+            </button>
+
+            <!-- 2. Tag Drawing No. -->
+            <button id="btn-tag-dwgno" onclick="activateTaggingMode('dwgNo')"
+              class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-semibold shadow-sm transition">
+              <i data-lucide="crosshair" class="w-3.5 h-3.5"></i>
+              <span>Tag Drawing No.</span>
+            </button>
+          </div>
+
+          <div class="flex items-center gap-1.5">
+            <!-- 3. Apply Zones to All -->
+            <button id="btn-apply-all" onclick="applySavedZonesToAll()" disabled
+              title="Apply saved Drawing Name & Drawing No. boxes to every page in the register"
+              class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed text-white text-xs font-semibold shadow-sm transition">
+              <i data-lucide="copy-check" class="w-3.5 h-3.5"></i>
+              <span>Apply Zones to All</span>
+            </button>
+
+            <!-- 4. Clear Tags -->
+            <button id="btn-clear-tags" onclick="clearAllTags()"
+              title="Reset drawn tagging boxes"
+              class="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium border border-slate-700 transition">
+              <i data-lucide="eraser" class="w-3.5 h-3.5"></i>
+              <span class="hidden sm:inline">Clear Tags</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Active Tagging Mode Instruction Strip -->
+        <div id="tagging-instruction-bar" class="hidden px-3 py-2 bg-rose-950 border-b border-rose-500/50 text-xs flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <i data-lucide="mouse-pointer-click" class="w-4 h-4 text-rose-400 animate-bounce shrink-0"></i>
+            <span id="tagging-instruction-text" class="font-medium text-rose-100">
+              Drag a box over the Drawing Name field on the title block.
+            </span>
+          </div>
+          <button onclick="cancelTaggingMode()" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-300">
+            Cancel (Esc)
+          </button>
+        </div>
+
+        <!-- Interactive Canvas & Pan/Tagging Viewport -->
+        <div id="canvas-scroll-viewport"
+          class="relative flex-1 min-h-[410px] max-h-[calc(100vh-335px)] overflow-auto cad-viewport-bg p-4 flex items-center justify-center">
+
+          <!-- Stage Container (Scales cleanly with Zoom; holds Canvas + Persistent Tag Boxes) -->
+          <div id="inspector-stage" class="relative inline-block shadow-2xl border border-slate-700 bg-white select-none">
+            <!-- High-DPI Canvas (Renders either PDF.js page OR Detailed Sample Blueprint) -->
+            <canvas id="inspector-canvas" class="block"></canvas>
+
+            <!-- Persistent Bounding Boxes Layer -->
+            <div id="persistent-boxes-layer" class="absolute inset-0 pointer-events-none overflow-hidden">
+              <!-- Saved Drawing Name Box (Rose) -->
+              <div id="tag-box-title" class="hidden absolute border-2 border-rose-500 bg-rose-500/20">
+                <span class="absolute -top-4 left-0 bg-rose-600 text-white font-mono font-bold text-[9px] px-1.5 py-0.5 rounded-t whitespace-nowrap shadow">
+                  TAG: DRAWING NAME
+                </span>
+              </div>
+
+              <!-- Saved Drawing No. Box (Amber) -->
+              <div id="tag-box-dwgNo" class="hidden absolute border-2 border-amber-500 bg-amber-400/25">
+                <span class="absolute -top-4 left-0 bg-amber-500 text-slate-950 font-mono font-bold text-[9px] px-1.5 py-0.5 rounded-t whitespace-nowrap shadow">
+                  TAG: DRAWING NO.
+                </span>
+              </div>
+
+              <!-- Active Rubber-Band Selection Box -->
+              <div id="rubberband-box" class="hidden absolute border-2 border-dashed border-sky-400 bg-sky-400/25"></div>
+            </div>
+
+            <!-- Interactive Mouse/Touch Capture Layer (Crosshair in Tag Mode, Grab/Pan in Browse Mode) -->
+            <div id="canvas-interaction-layer" class="absolute inset-0 z-10 cursor-grab"></div>
+          </div>
+        </div>
+
+        <!-- Bottom Strip: Extracted Zone / Raw Title Block Text Readout -->
+        <div class="bg-slate-950 border-t border-slate-800 px-3 py-2">
+          <div class="flex items-center justify-between text-[10px] uppercase tracking-wider font-bold text-slate-400 mb-1">
+            <span>Extracted Zone / Raw Title Block Text</span>
+            <span id="readout-dwg-badge" class="font-mono text-indigo-400">CASA-SD-ST-0237</span>
+          </div>
+          <pre id="extracted-text-readout"
+            class="text-[11px] font-mono text-slate-300 bg-slate-900/90 border border-slate-800 rounded-md p-2 max-h-20 overflow-y-auto whitespace-pre-wrap leading-relaxed">Select a row or drag a tag box over the Drawing Name / Drawing No. fields above.</pre>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- ===================================================================== -->
+  <!-- TOAST NOTIFICATION CONTAINER                                          -->
+  <!-- ===================================================================== -->
+  <div id="toast-container" class="no-print fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm pointer-events-none"></div>
+
+  <!-- ===================================================================== -->
+  <!-- PRINT-ONLY SUBMITTAL LAYOUT                                           -->
+  <!-- ===================================================================== -->
+  <section id="print-submittal-sheet" class="hidden">
+    <div style="border-bottom: 2px solid #0f172a; padding-bottom: 10px; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: flex-end;">
       <div>
-        <div class="panel-heading">Active File</div>
-        <div class="tree-item selected">
-          <span>CASA-STR-Frame.bim</span>
+        <div style="font-size: 11px; font-weight: 700; color: #475569; text-transform: uppercase; letter-spacing: 0.06em;">
+          Engineering Document Control Submittal
         </div>
+        <h2 style="font-size: 18px; font-weight: 800; color: #0f172a; margin: 2px 0 0 0;">
+          MASTER DRAWING LIST REGISTER (STR / ARC / MEP)
+        </h2>
       </div>
-
-      <div>
-        <div class="panel-heading">Model Storeys (Click to Crop)</div>
-        <ul class="tree-list" id="storey-tree">
-          <li class="tree-item" onclick="cropToStorey('all')">
-            <span>All Storeys (Full Model)</span>
-            <span class="mini-pill">Reset</span>
-          </li>
-          <li class="tree-item" onclick="cropToStorey('roof')">
-            <span>Roof Structure</span>
-            <span class="mini-pill">Z: +10.8m</span>
-          </li>
-          <li class="tree-item" onclick="cropToStorey('level2')">
-            <span>Level 2</span>
-            <span class="mini-pill">Z: +7.2m</span>
-          </li>
-          <li class="tree-item" onclick="cropToStorey('level1')">
-            <span>Level 1</span>
-            <span class="mini-pill">Z: +3.6m</span>
-          </li>
-          <li class="tree-item" onclick="cropToStorey('ground')">
-            <span>Ground Floor & Plinth</span>
-            <span class="mini-pill">Z: 0.0m</span>
-          </li>
-        </ul>
+      <div style="text-align: right; font-size: 11px; color: #334155;">
+        <div><strong>Package:</strong> <span id="print-package-name">Sample Package (P26216)</span></div>
+        <div><strong>Date:</strong> <span id="print-date"></span></div>
       </div>
+    </div>
 
-      <div>
-        <div class="panel-heading">Section Presets</div>
-        <ul class="tree-list">
-          <li class="tree-item" onclick="applyPreset('cutaway-x')">
-            <span>Longitudinal Section (X-Cut)</span>
-          </li>
-          <li class="tree-item" onclick="applyPreset('cutaway-z')">
-            <span>Transverse Section (Z-Cut)</span>
-          </li>
-          <li class="tree-item" onclick="applyPreset('corner-core')">
-            <span>Stair & Core Cutaway</span>
-          </li>
-        </ul>
+    <table style="width: 100%; border-collapse: collapse; font-size: 11px;">
+      <thead>
+        <tr style="background: #f1f5f9;">
+          <th style="border: 1px solid #94a3b8; padding: 6px; width: 6%; text-align: center;">Item</th>
+          <th style="border: 1px solid #94a3b8; padding: 6px; width: 8%; text-align: center;">Sheet No.</th>
+          <th style="border: 1px solid #94a3b8; padding: 6px; width: 10%; text-align: center;">Discipline</th>
+          <th style="border: 1px solid #94a3b8; padding: 6px; width: 20%; text-align: left;">Drawing No.</th>
+          <th style="border: 1px solid #94a3b8; padding: 6px; width: 44%; text-align: left;">Drawing Title</th>
+          <th style="border: 1px solid #94a3b8; padding: 6px; width: 12%; text-align: center;">QA Status</th>
+        </tr>
+      </thead>
+      <tbody id="print-table-body"></tbody>
+    </table>
+
+    <div style="margin-top: 28px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; font-size: 11px;">
+      <div style="border: 1px solid #94a3b8; padding: 10px;">
+        <div style="font-weight: 700; margin-bottom: 28px;">PREPARED BY (CONTRACTOR):</div>
+        <div style="border-top: 1px solid #64748b; padding-top: 4px;">Name / Signature / Date</div>
       </div>
-    </aside>
-
-    <!-- Center 3D Viewport -->
-    <main class="viewport-wrap" id="viewport-wrap">
-      <canvas id="three-canvas"></canvas>
-
-      <!-- Section Box Floating Controls -->
-      <div class="section-box-drawer visible" id="section-box-drawer">
-        <div class="drawer-header">
-          <span>3D Section Box (6 Planes)</span>
-          <button type="button" class="mini-pill" style="cursor:pointer;" onclick="resetSectionBox()">Reset Box</button>
-        </div>
-
-        <div class="axis-group">
-          <div class="axis-label">
-            <span>X-Axis (Length Min / Max)</span>
-            <span id="val-x">-16.0m / +16.0m</span>
-          </div>
-          <div class="dual-slider">
-            <input type="range" id="x-min" min="-16" max="15" step="0.5" value="-16" oninput="updateSectionBox()" />
-            <input type="range" id="x-max" min="-15" max="16" step="0.5" value="16" oninput="updateSectionBox()" />
-          </div>
-        </div>
-
-        <div class="axis-group">
-          <div class="axis-label">
-            <span>Y-Axis Elevation (Bottom / Top)</span>
-            <span id="val-y">-1.0m / +14.0m</span>
-          </div>
-          <div class="dual-slider">
-            <input type="range" id="y-min" min="-1" max="13" step="0.2" value="-1" oninput="updateSectionBox()" />
-            <input type="range" id="y-max" min="0" max="14" step="0.2" value="14" oninput="updateSectionBox()" />
-          </div>
-        </div>
-
-        <div class="axis-group">
-          <div class="axis-label">
-            <span>Z-Axis (Width Min / Max)</span>
-            <span id="val-z">-11.0m / +11.0m</span>
-          </div>
-          <div class="dual-slider">
-            <input type="range" id="z-min" min="-11" max="10" step="0.5" value="-11" oninput="updateSectionBox()" />
-            <input type="range" id="z-max" min="-10" max="11" step="0.5" value="11" oninput="updateSectionBox()" />
-          </div>
-        </div>
-
-        <div class="drawer-footer">
-          <label style="display:flex; align-items:center; gap:5px; cursor:pointer;">
-            <input type="checkbox" id="chk-box-wire" checked onchange="toggleBoxHelper(this.checked)" />
-            Show Section Box Frame
-          </label>
-          <span style="color:#94a3b8;">Click element to inspect</span>
-        </div>
+      <div style="border: 1px solid #94a3b8; padding: 10px;">
+        <div style="font-weight: 700; margin-bottom: 28px;">CHECKED BY (CONSULTANT):</div>
+        <div style="border-top: 1px solid #64748b; padding-top: 4px;">Name / Signature / Date</div>
       </div>
-
-      <!-- Floating Viewport Navigation Pill -->
-      <div class="nav-pill">
-        <button type="button" class="pill-btn" id="btn-ortho" onclick="toggleProjection()" title="Perspective / Orthographic">Ortho</button>
-        <button type="button" class="pill-btn active" id="pill-sec" onclick="toggleSectionBox()" title="Toggle Section Box">Section</button>
-        <button type="button" class="pill-btn" id="btn-wire" onclick="toggleWireframe()" title="Toggle X-Ray / Ghosted">X-Ray</button>
-        <button type="button" class="pill-btn" onclick="resetView()" title="Zoom to Fit">Fit</button>
+      <div style="border: 1px solid #94a3b8; padding: 10px;">
+        <div style="font-weight: 700; margin-bottom: 28px;">APPROVED BY (CLIENT / PMU):</div>
+        <div style="border-top: 1px solid #64748b; padding-top: 4px;">Name / Signature / Date</div>
       </div>
-    </main>
+    </div>
+  </section>
 
-    <!-- Right Panel: Element Inspector -->
-    <aside class="sidebar-right">
-      <div class="panel-heading">Element Inspector</div>
+  <!-- ===================================================================== -->
+  <!-- APPLICATION LOGIC                                                     -->
+  <!-- ===================================================================== -->
+  <script>
+    // Configure PDF.js worker
+    if (window.pdfjsLib) {
+      pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    }
 
-      <div class="prop-row">
-        <div class="prop-key">IFC Class</div>
-        <div class="prop-val" id="prop-class">IfcWallStandardCase</div>
-      </div>
+    // -----------------------------------------------------------------------
+    // 1. STATE & SAMPLE DATASET
+    // -----------------------------------------------------------------------
+    const state = {
+      drawings: [],
+      pdfDoc: null,
+      packageName: 'Sample Structural/MEP Package (P26216)',
+      selectedRowId: null,
+      zoom: 1.0,
+      zoomedToTitleBlock: false,
+      taggingMode: null, // 'title' | 'dwgNo' | null
+      tagZones: {
+        title: null, // Normalized { x, y, w, h } in [0..1]
+        dwgNo: null  // Normalized { x, y, w, h } in [0..1]
+      },
+      // Tracks hit-regions rendered on the sample blueprint canvas for accurate box extraction
+      sampleHitRegions: {
+        title: null,
+        dwgNo: null
+      }
+    };
 
-      <div class="prop-row">
-        <div class="prop-key">Type / Mark</div>
-        <div class="prop-val" id="prop-type">Exterior RC Wall MW 300</div>
-      </div>
-
-      <div class="prop-row">
-        <div class="prop-key">Storey Level</div>
-        <div class="prop-val" id="prop-storey">Level 1 (+3.60 m)</div>
-      </div>
-
-      <div class="prop-row">
-        <div class="prop-key">Dimensions / Volume</div>
-        <div class="prop-val" id="prop-vol">H: 3,600 mm · 13.43 m³</div>
-      </div>
-
-      <div class="prop-row">
-        <div class="prop-key">Material</div>
-        <div class="prop-val" id="prop-mat">Reinforced Concrete C30/37</div>
-      </div>
-    </aside>
-
-  </div>
-
-  <!-- Bottom Status Bar -->
-  <div class="status-bar">
-    <span id="status-left">Engine: WebGL Three.js + 6-Plane Section Box · Click any member to inspect</span>
-    <span id="status-right">ViewCube: Top-Right (Drag to Orbit, Click Face to Snap)</span>
-  </div>
-
-  <script type="module">
-    import * as THREE from 'three';
-    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-    import { ViewHelper } from 'three/addons/helpers/ViewHelper.js';
-    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-    import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
-    import { STLLoader } from 'three/addons/loaders/STLLoader.js';
-
-    // 1. Scene, Renderer (with Local Clipping Enabled), and Cameras
-    const canvas = document.getElementById('three-canvas');
-    const wrap = document.getElementById('viewport-wrap');
-
-    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    renderer.setSize(wrap.clientWidth, wrap.clientHeight);
-    renderer.localClippingEnabled = true;
-    renderer.autoClear = false;
-
-    const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x0d0f12);
-
-    const aspect = wrap.clientWidth / wrap.clientHeight;
-    const perspCamera = new THREE.PerspectiveCamera(45, aspect, 0.1, 500);
-    perspCamera.position.set(24, 18, 26);
-
-    const frustumSize = 28;
-    const orthoCamera = new THREE.OrthographicCamera(
-      (-frustumSize * aspect) / 2,
-      (frustumSize * aspect) / 2,
-      frustumSize / 2,
-      -frustumSize / 2,
-      -100,
-      500
-    );
-    orthoCamera.position.copy(perspCamera.position);
-
-    let activeCamera = perspCamera;
-    let controls = new OrbitControls(activeCamera, renderer.domElement);
-    controls.enableDamping = true;
-    controls.target.set(0, 5, 0);
-
-    // 2. ViewCube Gizmo (Top-Right Corner)
-    const viewHelper = new ViewHelper(activeCamera, renderer.domElement);
-    viewHelper.controls = controls;
-    viewHelper.center = controls.target;
-
-    // 3. Lighting & Ground Grid
-    scene.add(new THREE.AmbientLight(0xffffff, 0.75));
-    const dirLight = new THREE.DirectionalLight(0xffffff, 1.1);
-    dirLight.position.set(25, 40, 20);
-    scene.add(dirLight);
-
-    const grid = new THREE.GridHelper(44, 44, 0x2d333b, 0x1c2026);
-    scene.add(grid);
-
-    // 4. Six Clipping Planes for the 3D Section Box
-    const clipPlanes = [
-      new THREE.Plane(new THREE.Vector3(1, 0, 0), 16),   // X Min
-      new THREE.Plane(new THREE.Vector3(-1, 0, 0), 16),  // X Max
-      new THREE.Plane(new THREE.Vector3(0, 1, 0), 1),    // Y Min (Bottom)
-      new THREE.Plane(new THREE.Vector3(0, -1, 0), 14),  // Y Max (Top)
-      new THREE.Plane(new THREE.Vector3(0, 0, 1), 11),   // Z Min
-      new THREE.Plane(new THREE.Vector3(0, 0, -1), 11)   // Z Max
+    const SAMPLE_DRAWINGS = [
+      {
+        id: 101,
+        pdfPage: 1,
+        sheetNo: '1',
+        discipline: 'STR',
+        dwgNo: 'CASA-SD-ST-0237',
+        title: '1F-BEAM 1B1a-(300x600), 1B3a, 1B3b-(350x700), GL(A/2-7.1) REIN. DETAIL SHEET 1',
+        drawnBy: 'SMCD',
+        checkedBy: 'THACH Chitaproum',
+        projectRef: 'P26216',
+        date: '06/12/2026',
+        rawText: 'Drawing Name: 1F-BEAM 1B1a-(300x600), 1B3a, 1B3b-(350x700), GL(A/2-7.1) REIN. DETAIL SHEET 1\nDrawing No.: CASA-SD-ST-0237'
+      },
+      {
+        id: 102,
+        pdfPage: 2,
+        sheetNo: '2',
+        discipline: 'STR',
+        dwgNo: 'CASA-SD-ST-0238',
+        title: '1F-BEAM 1B2a-(300x600), 1B4a-(350x700), GL(B/1-6.2) REIN. DETAIL SHEET 2',
+        drawnBy: 'SMCD',
+        checkedBy: 'THACH Chitaproum',
+        projectRef: 'P26216',
+        date: '06/12/2026',
+        rawText: 'Drawing Name: 1F-BEAM 1B2a-(300x600), 1B4a-(350x700), GL(B/1-6.2) REIN. DETAIL SHEET 2\nDrawing No.: CASA-SD-ST-0238'
+      },
+      {
+        id: 103,
+        pdfPage: 3,
+        sheetNo: '3',
+        discipline: 'STR',
+        dwgNo: 'CASA-SD-ST-0238', // Intentional duplicate for QA audit testing
+        title: '1F-SLAB S1-(t=150mm) TOP & BOTTOM REINFORCEMENT LAYOUT PLAN GL(A-D/1-7)',
+        drawnBy: 'SMCD',
+        checkedBy: 'THACH Chitaproum',
+        projectRef: 'P26216',
+        date: '06/12/2026',
+        rawText: 'Drawing Name: 1F-SLAB S1-(t=150mm) TOP & BOTTOM REINFORCEMENT LAYOUT PLAN GL(A-D/1-7)\nDrawing No.: CASA-SD-ST-0238'
+      },
+      {
+        id: 104,
+        pdfPage: 4,
+        sheetNo: '4',
+        discipline: 'STR',
+        dwgNo: 'CASA-SD-ST-0240',
+        title: 'FOUNDATION PILE CAP PC1-PC8 & TIE BEAM REINFORCEMENT SECTION DETAILS',
+        drawnBy: 'SMCD',
+        checkedBy: 'THACH Chitaproum',
+        projectRef: 'P26216',
+        date: '06/12/2026',
+        rawText: 'Drawing Name: FOUNDATION PILE CAP PC1-PC8 & TIE BEAM REINFORCEMENT SECTION DETAILS\nDrawing No.: CASA-SD-ST-0240'
+      },
+      {
+        id: 105,
+        pdfPage: 5,
+        sheetNo: '5',
+        discipline: 'ARC',
+        dwgNo: 'CASA-AR-PL-0102',
+        title: 'FIRST FLOOR ARCHITECTURAL PARTITION WALL & MASONRY SETTING OUT PLAN',
+        drawnBy: 'K. VANN',
+        checkedBy: 'S. RITHY',
+        projectRef: 'P26216',
+        date: '08/12/2026',
+        rawText: 'Drawing Name: FIRST FLOOR ARCHITECTURAL PARTITION WALL & MASONRY SETTING OUT PLAN\nDrawing No.: CASA-AR-PL-0102'
+      },
+      {
+        id: 106,
+        pdfPage: 6,
+        sheetNo: '6',
+        discipline: 'ARC',
+        dwgNo: 'CASA-AR-EL-0105',
+        title: 'NORTH & EAST FACADE ELEVATION AND CURTAIN WALL GLAZING SECTION',
+        drawnBy: 'K. VANN',
+        checkedBy: 'S. RITHY',
+        projectRef: 'P26216',
+        date: '08/12/2026',
+        rawText: 'Drawing Name: NORTH & EAST FACADE ELEVATION AND CURTAIN WALL GLAZING SECTION\nDrawing No.: CASA-AR-EL-0105'
+      },
+      {
+        id: 107,
+        pdfPage: 7,
+        sheetNo: '7',
+        discipline: 'MEP',
+        dwgNo: 'CASA-ME-HV-0401',
+        title: 'FIRST FLOOR HVAC CHILLED WATER PIPING & SUPPLY DUCTWORK COORDINATION PLAN',
+        drawnBy: 'M. DARA',
+        checkedBy: 'P. SOKHA',
+        projectRef: 'P26216',
+        date: '10/12/2026',
+        rawText: 'Drawing Name: FIRST FLOOR HVAC CHILLED WATER PIPING & SUPPLY DUCTWORK COORDINATION PLAN\nDrawing No.: CASA-ME-HV-0401'
+      },
+      {
+        id: 108,
+        pdfPage: 8,
+        sheetNo: '8',
+        discipline: 'MEP',
+        dwgNo: 'CASA-ME-EL-0402',
+        title: 'ELECTRICAL LIGHTING, SMALL POWER & FIRE ALARM CONDUIT EMBEDDED LAYOUT',
+        drawnBy: 'M. DARA',
+        checkedBy: 'P. SOKHA',
+        projectRef: 'P26216',
+        date: '10/12/2026',
+        rawText: 'Drawing Name: ELECTRICAL LIGHTING, SMALL POWER & FIRE ALARM CONDUIT EMBEDDED LAYOUT\nDrawing No.: CASA-ME-EL-0402'
+      }
     ];
 
-    let sectionBoxEnabled = true;
-    let xrayMode = false;
+    // -----------------------------------------------------------------------
+    // 2. DISCIPLINE AUTO-DETECTION & QA AUDIT ENGINE
+    // -----------------------------------------------------------------------
+    function detectDiscipline(dwgNo = '', title = '') {
+      const code = dwgNo.toUpperCase();
+      const text = `${code} ${title.toUpperCase()}`;
 
-    // Visual Wireframe Box representing the Section Box bounds
-    const boxGeom = new THREE.BoxGeometry(1, 1, 1);
-    const boxEdges = new THREE.EdgesGeometry(boxGeom);
-    const sectionBoxWire = new THREE.LineSegments(
-      boxEdges,
-      new THREE.LineBasicMaterial({ color: 0x60a5fa })
-    );
-    scene.add(sectionBoxWire);
+      // 1. Explicit Discipline Token in Drawing Number
+      if (/-(ST|STR)-|\/(ST|STR)\//i.test(code)) return 'STR';
+      if (/-(AR|ARC)-|\/(AR|ARC)\//i.test(code)) return 'ARC';
+      if (/-(ME|MEP|HV|EL|PL)-|\/(ME|MEP)\//i.test(code)) return 'MEP';
 
-    // 5. Build Sample 3-Storey Reinforced Concrete & Glazed BIM Model
-    const modelGroup = new THREE.Group();
-    scene.add(modelGroup);
+      // 2. Keyword Heuristics across Drawing No. + Drawing Title
+      if (/\b(STR|BEAM|SLAB|COLUMN|FOUNDATION|PILE|REIN\.|REBAR|FOOTING|WALL)\b/i.test(text)) {
+        return 'STR';
+      }
+      if (/\b(ARC|PLAN|ELEVATION|SECTION|DOOR|WINDOW|FACADE|PARTITION|CEILING|FINISH)\b/i.test(text)) {
+        return 'ARC';
+      }
+      if (/\b(MEP|HVAC|ELECTRICAL|PLUMBING|FIRE|DUCT|PIPE|CHILLER|LIGHTING|CONDUIT|SPRINKLER)\b/i.test(text)) {
+        return 'MEP';
+      }
 
-    const selectableMeshes = [];
-    let selectedMesh = null;
-    let originalSelectedMat = null;
+      return 'STR';
+    }
 
-    const highlightMat = new THREE.MeshStandardMaterial({
-      color: 0x3b82f6,
-      roughness: 0.35,
-      clippingPlanes: clipPlanes
-    });
+    function runQaAudit(drawings) {
+      const dwgCounts = {};
+      drawings.forEach(d => {
+        const key = (d.dwgNo || '').trim().toUpperCase();
+        if (key) dwgCounts[key] = (dwgCounts[key] || 0) + 1;
+      });
 
-    function createBimMaterial(colorHex, opacity = 1.0) {
-      return new THREE.MeshStandardMaterial({
-        color: colorHex,
-        roughness: 0.65,
-        metalness: 0.1,
-        transparent: opacity < 1.0,
-        opacity: opacity,
-        side: THREE.DoubleSide,
-        clippingPlanes: clipPlanes,
-        clipShadows: true
+      return drawings.map(row => {
+        const issues = [];
+        const dwg = (row.dwgNo || '').trim();
+        const title = (row.title || '').trim();
+
+        if (!dwg || /^DWG-\d+$/i.test(dwg)) {
+          issues.push('Format Check');
+        } else if (dwgCounts[dwg.toUpperCase()] > 1) {
+          issues.push('Duplicate No.');
+        }
+
+        if (!title || title.length < 5 || /^UNTAGGED SHEET/i.test(title)) {
+          issues.push('Missing Title');
+        }
+
+        return { ...row, qaIssues: issues };
       });
     }
 
-    function addBimElement(geom, mat, pos, meta) {
-      const mesh = new THREE.Mesh(geom, mat);
-      mesh.position.set(...pos);
-      mesh.userData = meta;
+    function autoFixIssues() {
+      const seen = new Set();
+      let fixed = 0;
 
-      // Crisp CAD edges
-      const edges = new THREE.LineSegments(
-        new THREE.EdgesGeometry(geom),
-        new THREE.LineBasicMaterial({
-          color: 0x1e242b,
-          clippingPlanes: clipPlanes
-        })
-      );
-      mesh.add(edges);
+      state.drawings = state.drawings.map(row => {
+        let newDwg = (row.dwgNo || '').trim();
+        const upper = newDwg.toUpperCase();
 
-      modelGroup.add(mesh);
-      selectableMeshes.push(mesh);
-      return mesh;
+        if (upper && seen.has(upper)) {
+          const match = newDwg.match(/^(.*?)(\d+)$/);
+          if (match) {
+            const prefix = match[1];
+            const nextNum = String(parseInt(match[2], 10) + 1).padStart(match[2].length, '0');
+            newDwg = `${prefix}${nextNum}`;
+            fixed++;
+          }
+        }
+        seen.add(newDwg.toUpperCase());
+
+        return {
+          ...row,
+          dwgNo: newDwg,
+          discipline: ['STR', 'ARC', 'MEP'].includes(row.discipline)
+            ? row.discipline
+            : detectDiscipline(newDwg, row.title)
+        };
+      });
+
+      renderTable();
+      if (state.selectedRowId) selectRow(state.selectedRowId);
+      showToast(fixed > 0 ? `Auto-fixed ${fixed} duplicate drawing number(s)!` : 'All register items verified.', 'success');
     }
 
-    function buildSampleBimBuilding() {
-      const concreteMat = createBimMaterial(0x94a3b8, 1.0);
-      const slabMat = createBimMaterial(0x64748b, 1.0);
-      const wallMat = createBimMaterial(0xcbd5e1, 1.0);
-      const glassMat = createBimMaterial(0x38bdf8, 0.28);
+    // -----------------------------------------------------------------------
+    // 3. LEFT PANEL: REGISTER TABLE RENDERING & INLINE EDITING
+    // -----------------------------------------------------------------------
+    function getDisciplineSelectClasses(disc) {
+      if (disc === 'STR') return 'bg-indigo-50 text-indigo-800 border-indigo-200 font-bold';
+      if (disc === 'ARC') return 'bg-emerald-50 text-emerald-800 border-emerald-200 font-bold';
+      if (disc === 'MEP') return 'bg-amber-50 text-amber-800 border-amber-200 font-bold';
+      return 'bg-slate-50 text-slate-800 border-slate-300 font-bold';
+    }
 
-      // Foundation Plinth
-      addBimElement(
-        new THREE.BoxGeometry(28, 0.8, 18),
-        slabMat,
-        [0, 0.4, 0],
-        {
-          ifcClass: 'IfcFooting / IfcSlab',
-          type: 'Raft Foundation Plinth 800mm',
-          storey: 'Ground Floor (0.00 m)',
-          vol: '28.0m × 18.0m · 403.20 m³',
-          mat: 'Reinforced Concrete C35/45'
+    function renderTable() {
+      const audited = runQaAudit(state.drawings);
+      const search = document.getElementById('search-input').value.trim().toLowerCase();
+      const discFilter = document.getElementById('discipline-filter').value;
+      const qaFilter = document.getElementById('qa-filter').value;
+
+      // Update Discipline & Total Counters
+      document.getElementById('count-str').textContent = audited.filter(d => d.discipline === 'STR').length;
+      document.getElementById('count-arc').textContent = audited.filter(d => d.discipline === 'ARC').length;
+      document.getElementById('count-mep').textContent = audited.filter(d => d.discipline === 'MEP').length;
+      document.getElementById('count-total').textContent = audited.length;
+
+      // QA Warning Banner
+      const warningRows = audited.filter(d => d.qaIssues.length > 0);
+      const qaBanner = document.getElementById('qa-banner');
+      if (warningRows.length > 0) {
+        qaBanner.classList.remove('hidden');
+        document.getElementById('qa-banner-msg').textContent =
+          `${warningRows.length} sheet(s) flagged in QA Audit (${warningRows.map(w => w.dwgNo).slice(0, 3).join(', ')}).`;
+      } else {
+        qaBanner.classList.add('hidden');
+      }
+
+      // Filter rows
+      const filtered = audited.filter(row => {
+        const matchesSearch =
+          !search ||
+          row.dwgNo.toLowerCase().includes(search) ||
+          row.title.toLowerCase().includes(search) ||
+          String(row.sheetNo).toLowerCase().includes(search);
+
+        const matchesDisc = discFilter === 'ALL' || row.discipline === discFilter;
+        const matchesQa =
+          qaFilter === 'ALL' ||
+          (qaFilter === 'OK' && row.qaIssues.length === 0) ||
+          (qaFilter === 'WARNING' && row.qaIssues.length > 0);
+
+        return matchesSearch && matchesDisc && matchesQa;
+      });
+
+      const tbody = document.getElementById('register-tbody');
+      const emptyState = document.getElementById('empty-state');
+
+      if (filtered.length === 0) {
+        tbody.innerHTML = '';
+        emptyState.classList.remove('hidden');
+        return;
+      }
+
+      emptyState.classList.add('hidden');
+
+      tbody.innerHTML = filtered.map(row => {
+        const isSelected = row.id === state.selectedRowId;
+        const hasWarning = row.qaIssues.length > 0;
+        const disc = ['STR', 'ARC', 'MEP'].includes(row.discipline) ? row.discipline : 'STR';
+
+        const qaHtml = hasWarning
+          ? row.qaIssues.map(issue => `
+              <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-100 text-amber-800 border border-amber-300">
+                <i data-lucide="alert-circle" class="w-3 h-3 text-amber-600"></i>
+                ${escapeHtml(issue)}
+              </span>
+            `).join(' ')
+          : `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+               <i data-lucide="check-circle-2" class="w-3 h-3 text-emerald-600"></i> OK
+             </span>`;
+
+        return `
+          <tr data-row-id="${row.id}" onclick="selectRow(${row.id})"
+            class="cursor-pointer transition-colors ${isSelected ? 'bg-indigo-50/90 ring-1 ring-inset ring-indigo-300' : 'hover:bg-slate-50'}">
+
+            <!-- PDF PG -->
+            <td class="py-2 px-2 text-center" onclick="event.stopPropagation()">
+              <input type="number" min="1" value="${row.pdfPage}"
+                onchange="updateField(${row.id}, 'pdfPage', parseInt(this.value, 10) || 1)"
+                class="w-11 text-center font-mono text-xs text-slate-600 bg-transparent hover:bg-white focus:bg-white border border-transparent focus:border-indigo-400 rounded py-0.5 focus:outline-none" />
+            </td>
+
+            <!-- SHEET NO. -->
+            <td class="py-2 px-2 text-center" onclick="event.stopPropagation()">
+              <input type="text" value="${escapeAttr(row.sheetNo)}"
+                onchange="updateField(${row.id}, 'sheetNo', this.value)"
+                class="w-12 text-center font-mono font-semibold text-xs text-slate-800 bg-transparent hover:bg-white focus:bg-white border border-transparent focus:border-indigo-400 rounded py-0.5 focus:outline-none" />
+            </td>
+
+            <!-- DISCIPLINE (STR / ARC / MEP) -->
+            <td class="py-2 px-2" onclick="event.stopPropagation()">
+              <select onchange="updateField(${row.id}, 'discipline', this.value)"
+                class="w-full rounded-md border px-2 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/30 ${getDisciplineSelectClasses(disc)}">
+                <option value="STR" ${disc === 'STR' ? 'selected' : ''}>STR</option>
+                <option value="ARC" ${disc === 'ARC' ? 'selected' : ''}>ARC</option>
+                <option value="MEP" ${disc === 'MEP' ? 'selected' : ''}>MEP</option>
+              </select>
+            </td>
+
+            <!-- DRAWING NO. -->
+            <td class="py-2 px-2" onclick="event.stopPropagation()">
+              <input type="text" data-input-field="dwgNo" value="${escapeAttr(row.dwgNo)}"
+                onchange="updateField(${row.id}, 'dwgNo', this.value)"
+                class="w-full font-mono font-bold text-xs ${hasWarning ? 'text-amber-700' : 'text-indigo-900'} bg-transparent hover:bg-white focus:bg-white border border-transparent focus:border-indigo-400 rounded px-1.5 py-1 focus:outline-none transition-colors" />
+            </td>
+
+            <!-- DRAWING TITLE (Auto-wrapping editable textarea) -->
+            <td class="py-2 px-2" onclick="event.stopPropagation()">
+              <textarea rows="2" data-input-field="title"
+                onchange="updateField(${row.id}, 'title', this.value)"
+                class="w-full text-xs text-slate-800 leading-snug bg-transparent hover:bg-white focus:bg-white border border-transparent focus:border-indigo-400 rounded px-1.5 py-1 focus:outline-none resize-y transition-colors">${escapeHtml(row.title)}</textarea>
+            </td>
+
+            <!-- QA AUDIT -->
+            <td class="py-2 px-2 align-middle">
+              ${qaHtml}
+            </td>
+
+            <!-- ACTIONS -->
+            <td class="py-2 px-2 text-right whitespace-nowrap" onclick="event.stopPropagation()">
+              <button onclick="selectRow(${row.id})" title="Inspect Title Block"
+                class="p-1 rounded text-slate-400 hover:text-indigo-600 hover:bg-indigo-50">
+                <i data-lucide="eye" class="w-3.5 h-3.5 inline"></i>
+              </button>
+              <button onclick="moveRow(${row.id}, -1)" title="Move Up"
+                class="p-1 rounded text-slate-400 hover:text-slate-700 hover:bg-slate-100">
+                <i data-lucide="chevron-up" class="w-3.5 h-3.5 inline"></i>
+              </button>
+              <button onclick="moveRow(${row.id}, 1)" title="Move Down"
+                class="p-1 rounded text-slate-400 hover:text-slate-700 hover:bg-slate-100">
+                <i data-lucide="chevron-down" class="w-3.5 h-3.5 inline"></i>
+              </button>
+              <button onclick="deleteRow(${row.id})" title="Delete Row"
+                class="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50">
+                <i data-lucide="trash-2" class="w-3.5 h-3.5 inline"></i>
+              </button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+
+      lucide.createIcons();
+    }
+
+    function updateField(id, field, value) {
+      state.drawings = state.drawings.map(row => {
+        if (row.id !== id) return row;
+        const updated = { ...row, [field]: typeof value === 'string' ? value.trim() : value };
+        if (field === 'dwgNo') {
+          updated.discipline = detectDiscipline(updated.dwgNo, updated.title);
         }
-      );
+        return updated;
+      });
+      renderTable();
+      if (state.selectedRowId === id) {
+        selectRow(id);
+      }
+    }
 
-      const storeys = [
-        { name: 'Ground Floor (+0.80 m)', y: 0.8, h: 3.6 },
-        { name: 'Level 1 (+4.40 m)', y: 4.4, h: 3.6 },
-        { name: 'Level 2 (+8.00 m)', y: 8.0, h: 3.6 }
+    function addRow() {
+      const last = state.drawings[state.drawings.length - 1];
+      const nextSheet = last && !isNaN(parseInt(last.sheetNo, 10)) ? String(parseInt(last.sheetNo, 10) + 1) : '1';
+      const nextPage = last ? last.pdfPage + 1 : 1;
+
+      const newRow = {
+        id: Date.now(),
+        pdfPage: nextPage,
+        sheetNo: nextSheet,
+        discipline: 'STR',
+        dwgNo: `CASA-SD-ST-${String(240 + state.drawings.length).padStart(4, '0')}`,
+        title: 'NEW ENGINEERING DRAWING SHEET TITLE',
+        drawnBy: 'SMCD',
+        checkedBy: 'THACH Chitaproum',
+        projectRef: 'P26216',
+        date: '14/12/2026',
+        rawText: 'Manually added register entry.'
+      };
+      state.drawings.push(newRow);
+      renderTable();
+      selectRow(newRow.id);
+      showToast('Added new row to drawing register.', 'info');
+    }
+
+    function moveRow(id, dir) {
+      const idx = state.drawings.findIndex(d => d.id === id);
+      const targetIdx = idx + dir;
+      if (idx < 0 || targetIdx < 0 || targetIdx >= state.drawings.length) return;
+      const copy = [...state.drawings];
+      const [moved] = copy.splice(idx, 1);
+      copy.splice(targetIdx, 0, moved);
+      state.drawings = copy;
+      renderTable();
+    }
+
+    function deleteRow(id) {
+      state.drawings = state.drawings.filter(d => d.id !== id);
+      if (state.selectedRowId === id) {
+        state.selectedRowId = state.drawings[0]?.id || null;
+      }
+      renderTable();
+      if (state.selectedRowId) selectRow(state.selectedRowId);
+    }
+
+    // -----------------------------------------------------------------------
+    // 4. RIGHT PANEL: TITLE BLOCK INSPECTOR & HIGH-DPI CANVAS RENDERER
+    // -----------------------------------------------------------------------
+    async function selectRow(id) {
+      state.selectedRowId = id;
+      const row = state.drawings.find(d => d.id === id);
+      if (!row) return;
+
+      // Highlight active table row
+      document.querySelectorAll('#register-tbody tr').forEach(tr => {
+        const match = Number(tr.dataset.rowId) === id;
+        tr.classList.toggle('bg-indigo-50/90', match);
+        tr.classList.toggle('ring-1', match);
+        tr.classList.toggle('ring-inset', match);
+        tr.classList.toggle('ring-indigo-300', match);
+      });
+
+      const totalPages = state.pdfDoc ? state.pdfDoc.numPages : state.drawings.length;
+      document.getElementById('inspector-page-indicator').textContent = `Page ${row.pdfPage} of ${totalPages}`;
+      document.getElementById('readout-dwg-badge').textContent = row.dwgNo;
+      document.getElementById('extracted-text-readout').textContent =
+        row.rawText || `Drawing Name: ${row.title}\nDrawing No.: ${row.dwgNo}`;
+
+      if (state.pdfDoc && row.pdfPage >= 1 && row.pdfPage <= state.pdfDoc.numPages) {
+        await renderPdfPageOnCanvas(row.pdfPage);
+      } else {
+        renderSampleBlueprintOnCanvas(row);
+      }
+
+      renderPersistentTagBoxes();
+
+      if (state.zoomedToTitleBlock) {
+        const vp = document.getElementById('canvas-scroll-viewport');
+        vp.scrollLeft = vp.scrollWidth;
+        vp.scrollTop = vp.scrollHeight;
+      }
+    }
+
+    async function renderPdfPageOnCanvas(pageNum) {
+      const page = await state.pdfDoc.getPage(pageNum);
+      const scale = 1.45 * state.zoom;
+      const viewport = page.getViewport({ scale });
+
+      const canvas = document.getElementById('inspector-canvas');
+      const ctx = canvas.getContext('2d');
+      canvas.width = viewport.width;
+      canvas.height = viewport.height;
+
+      await page.render({ canvasContext: ctx, viewport }).promise;
+    }
+
+    /**
+     * Renders a crisp, high-DPI Structural Technical Department Title Block blueprint
+     * onto the HTML5 Canvas when testing with the Sample Dataset (no PDF uploaded yet).
+     */
+    function renderSampleBlueprintOnCanvas(row) {
+      const canvas = document.getElementById('inspector-canvas');
+      const baseW = 760;
+      const baseH = 520;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+      canvas.width = baseW * state.zoom * dpr;
+      canvas.height = baseH * state.zoom * dpr;
+      canvas.style.width = `${baseW * state.zoom}px`;
+      canvas.style.height = `${baseH * state.zoom}px`;
+
+      const ctx = canvas.getContext('2d');
+      ctx.save();
+      ctx.scale(state.zoom * dpr, state.zoom * dpr);
+
+      // Sheet Background
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, baseW, baseH);
+
+      // Outer Drawing Border
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(14, 14, baseW - 28, baseH - 28);
+
+      // Left Area: Structural Beam Key Plan Schematic
+      const tbX = 415;
+      const tbY = 24;
+      const tbW = baseW - tbX - 24;
+      const tbH = baseH - 48;
+
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(32, 42, 355, 220);
+
+      // Grid lines in Key Plan
+      ctx.strokeStyle = '#94a3b8';
+      ctx.setLineDash([4, 3]);
+      for (let gx = 75; gx <= 355; gx += 70) {
+        ctx.beginPath();
+        ctx.moveTo(gx, 32);
+        ctx.lineTo(gx, 272);
+        ctx.stroke();
+      }
+      for (let gy = 80; gy <= 230; gy += 75) {
+        ctx.beginPath();
+        ctx.moveTo(22, gy);
+        ctx.lineTo(395, gy);
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+
+      // Highlighted Beam Callout Zone
+      ctx.fillStyle = 'rgba(225, 29, 72, 0.14)';
+      ctx.strokeStyle = '#e11d48';
+      ctx.lineWidth = 1.5;
+      ctx.fillRect(75, 148, 280, 14);
+      ctx.strokeRect(75, 148, 280, 14);
+
+      ctx.fillStyle = '#0f172a';
+      ctx.font = 'bold 13px Inter, sans-serif';
+      ctx.fillText('1F BEAM / STRUCTURAL KEY PLAN', 34, 300);
+      ctx.font = '11px JetBrains Mono, monospace';
+      ctx.fillStyle = '#475569';
+      ctx.fillText(`REF SHEET: ${row.dwgNo} | SCALE 1:100`, 34, 318);
+
+      // Right Side: Formal Technical Department Title Block
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(tbX, tbY, tbW, tbH);
+
+      // Header: Issued By
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(tbX, tbY, tbW, 56);
+      ctx.strokeRect(tbX, tbY, tbW, 56);
+
+      ctx.fillStyle = '#64748b';
+      ctx.font = '10px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('Issued By:', tbX + tbW / 2, tbY + 18);
+
+      ctx.fillStyle = '#0f172a';
+      ctx.font = 'bold 14px Inter, sans-serif';
+      ctx.fillText('TECHNICAL DEPARTMENT', tbX + tbW / 2, tbY + 41);
+
+      // Sign-off Table (Function / Name / Signature)
+      const signY = tbY + 56;
+      const rowH = 24;
+      const col1 = 92;
+      const col2 = 135;
+
+      const signRows = [
+        ['FUNCTION', 'NAME', 'SIGNATURE', true],
+        ['Drawn by:', row.drawnBy || 'SMCD', '', false],
+        ['Designed by:', row.drawnBy || 'SMCD', '', false],
+        ['Checked by:', row.checkedBy || 'THACH Chitaproum', '', false],
+        ['Approved by:', row.checkedBy || 'THACH Chitaproum', '', false]
       ];
 
-      const colX = [-12, -6, 0, 6, 12];
-      const colZ = [-7, 0, 7];
+      ctx.textAlign = 'left';
+      signRows.forEach((r, idx) => {
+        const y = signY + idx * rowH;
+        if (r[3]) {
+          ctx.fillStyle = '#f1f5f9';
+          ctx.fillRect(tbX, y, tbW, rowH);
+        }
+        ctx.strokeStyle = '#334155';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(tbX, y, col1, rowH);
+        ctx.strokeRect(tbX + col1, y, col2, rowH);
+        ctx.strokeRect(tbX + col1 + col2, y, tbW - col1 - col2, rowH);
 
-      storeys.forEach((st, idx) => {
-        // Structural RC Columns
-        colX.forEach(x => {
-          colZ.forEach(z => {
-            addBimElement(
-              new THREE.BoxGeometry(0.55, st.h, 0.55),
-              concreteMat,
-              [x, st.y + st.h / 2, z],
-              {
-                ifcClass: 'IfcColumn',
-                type: 'RC Column 550×550',
-                storey: st.name,
-                vol: `H: 3,600 mm · 1.09 m³`,
-                mat: 'Reinforced Concrete C30/37'
-              }
-            );
-          });
-        });
-
-        // Floor / Roof Slab
-        addBimElement(
-          new THREE.BoxGeometry(25, 0.3, 15),
-          slabMat,
-          [0, st.y + st.h + 0.15, 0],
-          {
-            ifcClass: 'IfcSlab',
-            type: idx === 2 ? 'Roof Structural Slab 300mm' : 'Suspended RC Slab 300mm',
-            storey: st.name,
-            vol: '25.0m × 15.0m · 112.50 m³',
-            mat: 'Reinforced Concrete C30/37'
-          }
-        );
-
-        // Exterior RC Shear Wall Bay
-        addBimElement(
-          new THREE.BoxGeometry(0.3, st.h, 7),
-          wallMat,
-          [-12, st.y + st.h / 2, -3.5],
-          {
-            ifcClass: 'IfcWallStandardCase',
-            type: 'Exterior RC Wall MW 300',
-            storey: st.name,
-            vol: 'H: 3,600 mm · 13.43 m³',
-            mat: 'Reinforced Concrete C30/37'
-          }
-        );
-
-        // Interior Core & Stair Shaft Walls
-        addBimElement(
-          new THREE.BoxGeometry(5.5, st.h, 0.25),
-          wallMat,
-          [-3, st.y + st.h / 2, 0],
-          {
-            ifcClass: 'IfcWall',
-            type: 'Core Shear Wall 250mm',
-            storey: st.name,
-            vol: 'H: 3,600 mm · 4.95 m³',
-            mat: 'Reinforced Concrete C30/37'
-          }
-        );
-
-        // Curtain Wall Glazing Facade
-        addBimElement(
-          new THREE.BoxGeometry(24, st.h - 0.2, 0.08),
-          glassMat,
-          [0, st.y + st.h / 2, 7.1],
-          {
-            ifcClass: 'IfcCurtainWall',
-            type: 'Double-Glazed Aluminum Facade',
-            storey: st.name,
-            vol: 'Area: 81.60 m²',
-            mat: 'Low-E Tempered Glass + Anodized Al'
-          }
-        );
+        ctx.fillStyle = '#0f172a';
+        ctx.font = r[3] ? 'bold 10px Inter, sans-serif' : '11px Inter, sans-serif';
+        ctx.fillText(r[0], tbX + 8, y + 16);
+        ctx.fillText(r[1], tbX + col1 + 8, y + 16);
       });
 
-      // Roof Steel Pergola / Plant Frame
-      addBimElement(
-        new THREE.BoxGeometry(10, 1.4, 6),
-        concreteMat,
-        [-4, 12.6, -2],
-        {
-          ifcClass: 'IfcRoof / IfcBuildingElementProxy',
-          type: 'Roof Stair Overrun & Plant Room',
-          storey: 'Roof Structure (+11.90 m)',
-          vol: '10.0m × 6.0m · 84.00 m³',
-          mat: 'RC & Structural Steel S275'
-        }
-      );
+      // Drawing Name Box
+      const nameY = signY + signRows.length * rowH;
+      const nameH = 128;
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(tbX, nameY, tbW, nameH);
+
+      ctx.fillStyle = '#64748b';
+      ctx.font = '10px Inter, sans-serif';
+      ctx.fillText('Drawing Name', tbX + 10, nameY + 18);
+
+      // Wrap Drawing Title inside box
+      ctx.fillStyle = '#0f172a';
+      ctx.font = 'bold 12px Inter, sans-serif';
+      wrapCanvasText(ctx, row.title, tbX + 10, nameY + 42, tbW - 20, 18);
+
+      // Record normalized hit region for Drawing Name
+      state.sampleHitRegions.title = {
+        x: tbX / baseW,
+        y: nameY / baseH,
+        w: tbW / baseW,
+        h: nameH / baseH
+      };
+
+      // Scale & Project Reference Row
+      const midY = nameY + nameH;
+      const midH = 54;
+      const leftColW = 105;
+      ctx.strokeRect(tbX, midY, leftColW, midH);
+      ctx.strokeRect(tbX + leftColW, midY, tbW - leftColW, midH);
+
+      ctx.fillStyle = '#64748b';
+      ctx.font = '10px Inter, sans-serif';
+      ctx.fillText('Scale', tbX + 10, midY + 17);
+      ctx.fillText('Project Reference', tbX + leftColW + 10, midY + 17);
+
+      ctx.fillStyle = '#0f172a';
+      ctx.font = '600 12px Inter, sans-serif';
+      ctx.fillText('As indicated', tbX + 10, midY + 38);
+      ctx.fillText(row.projectRef || 'P26216', tbX + leftColW + 10, midY + 38);
+
+      // Date & Drawing No. Row
+      const botY = midY + midH;
+      const botH = tbY + tbH - botY;
+      ctx.strokeRect(tbX, botY, leftColW, botH);
+      ctx.strokeRect(tbX + leftColW, botY, tbW - leftColW, botH);
+
+      ctx.fillStyle = '#64748b';
+      ctx.font = '10px Inter, sans-serif';
+      ctx.fillText('Date', tbX + 10, botY + 17);
+      ctx.fillText('Drawing No.', tbX + leftColW + 10, botY + 17);
+
+      ctx.fillStyle = '#0f172a';
+      ctx.font = '600 12px Inter, sans-serif';
+      ctx.fillText(row.date || '06/12/2026', tbX + 10, botY + 40);
+
+      ctx.font = 'bold 14px JetBrains Mono, monospace';
+      ctx.fillText(row.dwgNo, tbX + leftColW + 10, botY + 41);
+
+      // Record normalized hit region for Drawing No.
+      state.sampleHitRegions.dwgNo = {
+        x: (tbX + leftColW) / baseW,
+        y: botY / baseH,
+        w: (tbW - leftColW) / baseW,
+        h: botH / baseH
+      };
+
+      ctx.restore();
     }
 
-    buildSampleBimBuilding();
+    function wrapCanvasText(ctx, text, x, y, maxWidth, lineHeight) {
+      const words = text.split(' ');
+      let line = '';
+      let currY = y;
 
-    // 6. Section Box Update Logic
-    window.updateSectionBox = function () {
-      let xMin = parseFloat(document.getElementById('x-min').value);
-      let xMax = parseFloat(document.getElementById('x-max').value);
-      let yMin = parseFloat(document.getElementById('y-min').value);
-      let yMax = parseFloat(document.getElementById('y-max').value);
-      let zMin = parseFloat(document.getElementById('z-min').value);
-      let zMax = parseFloat(document.getElementById('z-max').value);
-
-      if (xMin >= xMax) xMin = xMax - 0.5;
-      if (yMin >= yMax) yMin = yMax - 0.2;
-      if (zMin >= zMax) zMin = zMax - 0.5;
-
-      document.getElementById('val-x').textContent = `${xMin.toFixed(1)}m / +${xMax.toFixed(1)}m`;
-      document.getElementById('val-y').textContent = `${yMin.toFixed(1)}m / +${yMax.toFixed(1)}m`;
-      document.getElementById('val-z').textContent = `${zMin.toFixed(1)}m / +${zMax.toFixed(1)}m`;
-
-      // Update Three.js clipping plane constants
-      clipPlanes[0].constant = -xMin; // x >= xMin
-      clipPlanes[1].constant = xMax;  // x <= xMax
-      clipPlanes[2].constant = -yMin; // y >= yMin
-      clipPlanes[3].constant = yMax;  // y <= yMax
-      clipPlanes[4].constant = -zMin; // z >= zMin
-      clipPlanes[5].constant = zMax;  // z <= zMax
-
-      // Sync visible wireframe box dimensions & center
-      const sx = xMax - xMin;
-      const sy = yMax - yMin;
-      const sz = zMax - zMin;
-      sectionBoxWire.scale.set(sx, sy, sz);
-      sectionBoxWire.position.set((xMin + xMax) / 2, (yMin + yMax) / 2, (zMin + zMax) / 2);
-    };
-
-    window.toggleSectionBox = function () {
-      sectionBoxEnabled = !sectionBoxEnabled;
-      renderer.localClippingEnabled = sectionBoxEnabled;
-      sectionBoxWire.visible = sectionBoxEnabled && document.getElementById('chk-box-wire').checked;
-
-      document.getElementById('section-box-drawer').classList.toggle('visible', sectionBoxEnabled);
-      document.getElementById('btn-section-box').classList.toggle('active', sectionBoxEnabled);
-      document.getElementById('pill-sec').classList.toggle('active', sectionBoxEnabled);
-    };
-
-    window.toggleBoxHelper = function (visible) {
-      sectionBoxWire.visible = sectionBoxEnabled && visible;
-    };
-
-    window.resetSectionBox = function () {
-      document.getElementById('x-min').value = -16;
-      document.getElementById('x-max').value = 16;
-      document.getElementById('y-min').value = -1;
-      document.getElementById('y-max').value = 14;
-      document.getElementById('z-min').value = -11;
-      document.getElementById('z-max').value = 11;
-      updateSectionBox();
-    };
-
-    // Quick Storey Isolation via Section Box
-    window.cropToStorey = function (level) {
-      if (!sectionBoxEnabled) toggleSectionBox();
-      resetSectionBox();
-
-      const ranges = {
-        all: [-1, 14],
-        ground: [-1, 4.4],
-        level1: [4.3, 8.0],
-        level2: [7.9, 11.7],
-        roof: [11.5, 14.0]
-      };
-      const [minY, maxY] = ranges[level] || [-1, 14];
-      document.getElementById('y-min').value = minY;
-      document.getElementById('y-max').value = maxY;
-      updateSectionBox();
-    };
-
-    // Architectural / Structural Section Cut Presets
-    window.applyPreset = function (preset) {
-      if (!sectionBoxEnabled) toggleSectionBox();
-      resetSectionBox();
-
-      if (preset === 'cutaway-x') {
-        document.getElementById('x-max').value = 2.5;
-      } else if (preset === 'cutaway-z') {
-        document.getElementById('z-max').value = 1.5;
-      } else if (preset === 'corner-core') {
-        document.getElementById('x-min').value = -9.0;
-        document.getElementById('x-max').value = 3.0;
-        document.getElementById('y-max').value = 8.2;
-        document.getElementById('z-max').value = 3.5;
-      }
-      updateSectionBox();
-    };
-
-    // 7. Raycasting Element Selection -> Updates Right Inspector Panel
-    const raycaster = new THREE.Raycaster();
-    const pointer = new THREE.Vector2();
-
-    canvas.addEventListener('pointerdown', (e) => {
-      // Check if user clicked inside ViewCube top-right area
-      if (viewHelper.handleClick(e)) return;
-
-      const rect = canvas.getBoundingClientRect();
-      pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-      pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
-
-      raycaster.setFromCamera(pointer, activeCamera);
-      const hits = raycaster.intersectObjects(selectableMeshes, false);
-
-      if (hits.length > 0) {
-        const hitMesh = hits[0].object;
-        if (selectedMesh && originalSelectedMat) {
-          selectedMesh.material = originalSelectedMat;
+      for (let n = 0; n < words.length; n++) {
+        const testLine = line + words[n] + ' ';
+        const metrics = ctx.measureText(testLine);
+        if (metrics.width > maxWidth && n > 0) {
+          ctx.fillText(line.trim(), x, currY);
+          line = words[n] + ' ';
+          currY += lineHeight;
+        } else {
+          line = testLine;
         }
-        selectedMesh = hitMesh;
-        originalSelectedMat = hitMesh.material;
-        hitMesh.material = highlightMat;
+      }
+      ctx.fillText(line.trim(), x, currY);
+    }
 
-        const d = hitMesh.userData;
-        document.getElementById('prop-class').textContent = d.ifcClass || 'IfcBuildingElement';
-        document.getElementById('prop-type').textContent = d.type || 'Custom Element';
-        document.getElementById('prop-storey').textContent = d.storey || 'Model Root';
-        document.getElementById('prop-vol').textContent = d.vol || '—';
-        document.getElementById('prop-mat').textContent = d.mat || '—';
+    function adjustZoom(delta) {
+      state.zoom = Math.min(2.6, Math.max(0.6, +(state.zoom + delta).toFixed(1)));
+      document.getElementById('zoom-readout').textContent = `${Math.round(state.zoom * 100)}%`;
+      if (state.selectedRowId) selectRow(state.selectedRowId);
+    }
+
+    function toggleZoomTitleBlock() {
+      state.zoomedToTitleBlock = !state.zoomedToTitleBlock;
+      const btn = document.getElementById('btn-zoom-tb');
+      if (state.zoomedToTitleBlock) {
+        state.zoom = 1.7;
+        btn.classList.add('bg-sky-500', 'text-slate-950');
+        btn.classList.remove('bg-slate-800', 'text-sky-300');
+      } else {
+        state.zoom = 1.0;
+        btn.classList.remove('bg-sky-500', 'text-slate-950');
+        btn.classList.add('bg-slate-800', 'text-sky-300');
+      }
+      document.getElementById('zoom-readout').textContent = `${Math.round(state.zoom * 100)}%`;
+      if (state.selectedRowId) selectRow(state.selectedRowId);
+    }
+
+    // -----------------------------------------------------------------------
+    // 5. MANUAL TAGGING SYSTEM & EXTRACTION ENGINE (PDF.JS + TESSERACT OCR)
+    // -----------------------------------------------------------------------
+    function activateTaggingMode(mode) {
+      if (state.taggingMode === mode) {
+        cancelTaggingMode();
+        return;
+      }
+      state.taggingMode = mode;
+
+      const layer = document.getElementById('canvas-interaction-layer');
+      const bar = document.getElementById('tagging-instruction-bar');
+      const text = document.getElementById('tagging-instruction-text');
+
+      layer.classList.remove('cursor-grab', 'cursor-grabbing');
+      layer.classList.add('cursor-crosshair');
+      bar.classList.remove('hidden');
+
+      if (mode === 'title') {
+        bar.className = 'px-3 py-2 bg-rose-950 border-b border-rose-500/60 text-xs flex items-center justify-between gap-2';
+        text.className = 'font-medium text-rose-100';
+        text.textContent = 'Click and drag a box over the DRAWING NAME field on the title block.';
+      } else {
+        bar.className = 'px-3 py-2 bg-amber-950 border-b border-amber-500/60 text-xs flex items-center justify-between gap-2';
+        text.className = 'font-medium text-amber-100';
+        text.textContent = 'Click and drag a box over the DRAWING NO. field on the title block.';
+      }
+    }
+
+    function cancelTaggingMode() {
+      state.taggingMode = null;
+      const layer = document.getElementById('canvas-interaction-layer');
+      layer.classList.remove('cursor-crosshair');
+      layer.classList.add('cursor-grab');
+      document.getElementById('tagging-instruction-bar').classList.add('hidden');
+      document.getElementById('rubberband-box').classList.add('hidden');
+    }
+
+    function clearAllTags() {
+      state.tagZones = { title: null, dwgNo: null };
+      renderPersistentTagBoxes();
+      updateApplyAllButtonState();
+      showToast('Cleared tagged bounding boxes.', 'info');
+    }
+
+    function updateApplyAllButtonState() {
+      const hasAnyTag = Boolean(state.tagZones.title || state.tagZones.dwgNo);
+      document.getElementById('btn-apply-all').disabled = !hasAnyTag;
+    }
+
+    function renderPersistentTagBoxes() {
+      ['title', 'dwgNo'].forEach(key => {
+        const el = document.getElementById(`tag-box-${key}`);
+        const zone = state.tagZones[key];
+        if (!zone) {
+          el.classList.add('hidden');
+          return;
+        }
+        el.style.left = `${(zone.x * 100).toFixed(2)}%`;
+        el.style.top = `${(zone.y * 100).toFixed(2)}%`;
+        el.style.width = `${(zone.w * 100).toFixed(2)}%`;
+        el.style.height = `${(zone.h * 100).toFixed(2)}%`;
+        el.classList.remove('hidden');
+      });
+      updateApplyAllButtonState();
+    }
+
+    // Escape cancels tagging mode
+    window.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && state.taggingMode) {
+        cancelTaggingMode();
       }
     });
 
-    // 8. Load Local .GLB / .GLTF / .OBJ / .STL Files & Auto-Fit Section Box
-    document.getElementById('model-file-input').addEventListener('change', (e) => {
-      const file = e.target.files?.[0];
+    // Combined Pan (when not tagging) + Rubber-Band Tagging (when tagging)
+    (function bindCanvasPointerEvents() {
+      const layer = document.getElementById('canvas-interaction-layer');
+      const rubberband = document.getElementById('rubberband-box');
+      const viewport = document.getElementById('canvas-scroll-viewport');
+
+      let mode = null; // 'tag' | 'pan'
+      let startX = 0;
+      let startY = 0;
+      let scrollStartX = 0;
+      let scrollStartY = 0;
+
+      function getClientXY(e) {
+        if (e.touches && e.touches.length > 0) {
+          return { x: e.touches[0].clientX, y: e.touches[0].clientY };
+        }
+        return { x: e.clientX, y: e.clientY };
+      }
+
+      function onPointerDown(e) {
+        const pt = getClientXY(e);
+
+        if (state.taggingMode) {
+          e.preventDefault();
+          mode = 'tag';
+          const rect = layer.getBoundingClientRect();
+          startX = Math.max(0, Math.min(rect.width, pt.x - rect.left));
+          startY = Math.max(0, Math.min(rect.height, pt.y - rect.top));
+
+          rubberband.style.left = `${startX}px`;
+          rubberband.style.top = `${startY}px`;
+          rubberband.style.width = '0px';
+          rubberband.style.height = '0px';
+          rubberband.className = state.taggingMode === 'title'
+            ? 'absolute border-2 border-dashed border-rose-500 bg-rose-500/25'
+            : 'absolute border-2 border-dashed border-amber-500 bg-amber-400/25';
+          rubberband.classList.remove('hidden');
+        } else {
+          mode = 'pan';
+          layer.classList.remove('cursor-grab');
+          layer.classList.add('cursor-grabbing');
+          startX = pt.x;
+          startY = pt.y;
+          scrollStartX = viewport.scrollLeft;
+          scrollStartY = viewport.scrollTop;
+        }
+      }
+
+      function onPointerMove(e) {
+        if (!mode) return;
+        const pt = getClientXY(e);
+
+        if (mode === 'tag') {
+          e.preventDefault();
+          const rect = layer.getBoundingClientRect();
+          const currX = Math.max(0, Math.min(rect.width, pt.x - rect.left));
+          const currY = Math.max(0, Math.min(rect.height, pt.y - rect.top));
+
+          const left = Math.min(startX, currX);
+          const top = Math.min(startY, currY);
+          const width = Math.abs(currX - startX);
+          const height = Math.abs(currY - startY);
+
+          rubberband.style.left = `${left}px`;
+          rubberband.style.top = `${top}px`;
+          rubberband.style.width = `${width}px`;
+          rubberband.style.height = `${height}px`;
+        } else if (mode === 'pan') {
+          const dx = pt.x - startX;
+          const dy = pt.y - startY;
+          viewport.scrollLeft = scrollStartX - dx;
+          viewport.scrollTop = scrollStartY - dy;
+        }
+      }
+
+      async function onPointerUp() {
+        if (!mode) return;
+
+        if (mode === 'pan') {
+          mode = null;
+          layer.classList.remove('cursor-grabbing');
+          layer.classList.add('cursor-grab');
+          return;
+        }
+
+        mode = null;
+        rubberband.classList.add('hidden');
+
+        const rect = layer.getBoundingClientRect();
+        const left = parseFloat(rubberband.style.left || '0');
+        const top = parseFloat(rubberband.style.top || '0');
+        const w = parseFloat(rubberband.style.width || '0');
+        const h = parseFloat(rubberband.style.height || '0');
+
+        if (w < 8 || h < 8) {
+          showToast('Drag a larger rectangle over the title block text.', 'warning');
+          return;
+        }
+
+        const normZone = {
+          x: left / rect.width,
+          y: top / rect.height,
+          w: w / rect.width,
+          h: h / rect.height
+        };
+
+        const activeField = state.taggingMode;
+        state.tagZones[activeField] = normZone;
+        renderPersistentTagBoxes();
+        cancelTaggingMode();
+
+        await extractAndApplyZoneToRow(state.selectedRowId, activeField, normZone);
+      }
+
+      layer.addEventListener('mousedown', onPointerDown);
+      window.addEventListener('mousemove', onPointerMove);
+      window.addEventListener('mouseup', onPointerUp);
+
+      layer.addEventListener('touchstart', onPointerDown, { passive: false });
+      window.addEventListener('touchmove', onPointerMove, { passive: false });
+      window.addEventListener('touchend', onPointerUp);
+    })();
+
+    /**
+     * Extracts text within normalized [x, y, w, h] coordinates from either:
+     * 1) Uploaded PDF via pdf.js text items (with Tesseract.js OCR fallback for raster scans), OR
+     * 2) Sample Blueprint hit-regions.
+     */
+    async function extractTextInZone(row, normZone, fieldHint) {
+      // A. Uploaded PDF via PDF.js
+      if (state.pdfDoc && row.pdfPage >= 1 && row.pdfPage <= state.pdfDoc.numPages) {
+        const page = await state.pdfDoc.getPage(row.pdfPage);
+        const viewport = page.getViewport({ scale: 1.0 });
+        const textContent = await page.getTextContent();
+
+        // Convert top-left normalized box to PDF bottom-left coordinates
+        const boxLeft = normZone.x * viewport.width;
+        const boxRight = (normZone.x + normZone.w) * viewport.width;
+        const boxTop = (1 - normZone.y) * viewport.height;
+        const boxBottom = (1 - (normZone.y + normZone.h)) * viewport.height;
+
+        const pad = 3;
+        const hits = [];
+
+        textContent.items.forEach(item => {
+          const str = item.str.trim();
+          if (!str) return;
+          const ix = item.transform[4];
+          const iy = item.transform[5];
+          const iw = item.width || 0;
+          const centerX = ix + iw * 0.4;
+
+          if (
+            (ix >= boxLeft - pad || centerX >= boxLeft - pad) &&
+            ix <= boxRight + pad &&
+            iy >= boxBottom - pad &&
+            iy <= boxTop + pad
+          ) {
+            hits.push({ str, x: ix, y: iy });
+          }
+        });
+
+        if (hits.length > 0) {
+          hits.sort((a, b) => (Math.abs(b.y - a.y) > 4 ? b.y - a.y : a.x - b.x));
+          return hits.map(h => h.str).join(' ').replace(/\s+/g, ' ').trim();
+        }
+
+        // B. Tesseract.js OCR Fallback when page is a scanned raster image
+        if (window.Tesseract) {
+          showToast('Scanned raster area detected — running Tesseract OCR...', 'info');
+          const hiResViewport = page.getViewport({ scale: 2.2 });
+          const fullCanvas = document.createElement('canvas');
+          fullCanvas.width = hiResViewport.width;
+          fullCanvas.height = hiResViewport.height;
+          await page.render({ canvasContext: fullCanvas.getContext('2d'), viewport: hiResViewport }).promise;
+
+          const cropCanvas = document.createElement('canvas');
+          const sx = Math.max(0, Math.floor(normZone.x * fullCanvas.width));
+          const sy = Math.max(0, Math.floor(normZone.y * fullCanvas.height));
+          const sw = Math.max(12, Math.floor(normZone.w * fullCanvas.width));
+          const sh = Math.max(12, Math.floor(normZone.h * fullCanvas.height));
+          cropCanvas.width = sw;
+          cropCanvas.height = sh;
+          cropCanvas.getContext('2d').drawImage(fullCanvas, sx, sy, sw, sh, 0, 0, sw, sh);
+
+          const ocr = await Tesseract.recognize(cropCanvas, 'eng');
+          const text = (ocr.data.text || '').replace(/\s+/g, ' ').trim();
+          if (text) return text;
+        }
+
+        return '';
+      }
+
+      // C. Sample Blueprint Mode: check overlap with Drawing Name vs Drawing No. boxes
+      const centerX = normZone.x + normZone.w / 2;
+      const centerY = normZone.y + normZone.h / 2;
+      const titleBox = state.sampleHitRegions.title;
+      const dwgNoBox = state.sampleHitRegions.dwgNo;
+
+      if (dwgNoBox && centerY >= dwgNoBox.y - 0.04 && centerX >= dwgNoBox.x - 0.05) {
+        return row.dwgNo;
+      }
+      if (titleBox && centerY >= titleBox.y - 0.04 && centerY <= titleBox.y + titleBox.h + 0.05) {
+        return row.title;
+      }
+      return fieldHint === 'dwgNo' ? row.dwgNo : row.title;
+    }
+
+    async function extractAndApplyZoneToRow(rowId, field, normZone) {
+      const target = state.drawings.find(d => d.id === rowId) || state.drawings[0];
+      if (!target) return;
+
+      const extracted = await extractTextInZone(target, normZone, field);
+      if (!extracted) {
+        showToast(`No text found inside the tagged ${field === 'title' ? 'Drawing Name' : 'Drawing No.'} box.`, 'warning');
+        return;
+      }
+
+      state.drawings = state.drawings.map(d => {
+        if (d.id !== target.id) return d;
+        const updated = {
+          ...d,
+          [field]: extracted,
+          rawText: `Tagged ${field === 'title' ? 'Drawing Name' : 'Drawing No.'}:\n${extracted}`
+        };
+        updated.discipline = detectDiscipline(updated.dwgNo, updated.title);
+        return updated;
+      });
+
+      renderTable();
+      selectRow(target.id);
+
+      // Flash updated input cell green
+      requestAnimationFrame(() => {
+        const inputEl = document.querySelector(`tr[data-row-id="${target.id}"] [data-input-field="${field}"]`);
+        if (inputEl) {
+          inputEl.classList.remove('flash-updated');
+          void inputEl.offsetWidth;
+          inputEl.classList.add('flash-updated');
+        }
+      });
+
+      const label = field === 'title' ? 'Drawing Title' : 'Drawing No.';
+      showToast(`Extracted ${label}: "${extracted}"`, 'success');
+    }
+
+    async function applySavedZonesToAll() {
+      if (!state.tagZones.title && !state.tagZones.dwgNo) {
+        showToast('Tag Drawing Name or Drawing No. first before applying to all.', 'warning');
+        return;
+      }
+      if (state.drawings.length === 0) return;
+
+      const progContainer = document.getElementById('progress-container');
+      const progFill = document.getElementById('progress-fill');
+      const progText = document.getElementById('progress-text');
+      const progPct = document.getElementById('progress-pct');
+
+      progContainer.classList.remove('hidden');
+
+      for (let i = 0; i < state.drawings.length; i++) {
+        const row = state.drawings[i];
+        const pct = Math.round(((i + 1) / state.drawings.length) * 100);
+        progFill.style.width = `${pct}%`;
+        progPct.textContent = `${pct}%`;
+        progText.textContent = `Applying tagged zones to sheet ${i + 1} of ${state.drawings.length}...`;
+
+        let newTitle = row.title;
+        let newDwgNo = row.dwgNo;
+
+        if (state.tagZones.title) {
+          const t = await extractTextInZone(row, state.tagZones.title, 'title');
+          if (t) newTitle = t;
+        }
+        if (state.tagZones.dwgNo) {
+          const n = await extractTextInZone(row, state.tagZones.dwgNo, 'dwgNo');
+          if (n) newDwgNo = n;
+        }
+
+        state.drawings[i] = {
+          ...row,
+          title: newTitle,
+          dwgNo: newDwgNo,
+          discipline: detectDiscipline(newDwgNo, newTitle),
+          rawText: `Batch Tagged Title: ${newTitle}\nBatch Tagged No.: ${newDwgNo}`
+        };
+      }
+
+      renderTable();
+      if (state.selectedRowId) selectRow(state.selectedRowId);
+      setTimeout(() => progContainer.classList.add('hidden'), 900);
+      showToast(`Batch applied tagged zones across all ${state.drawings.length} sheets!`, 'success');
+    }
+
+    // -----------------------------------------------------------------------
+    // 6. CLIENT-SIDE MULTI-PAGE PDF UPLOAD & INITIAL PARSING (PDF.JS)
+    // -----------------------------------------------------------------------
+    document.getElementById('pdf-file-input').addEventListener('change', async e => {
+      const file = e.target.files[0];
       if (!file) return;
 
-      const ext = file.name.split('.').pop().toLowerCase();
-      const url = URL.createObjectURL(file);
+      const progContainer = document.getElementById('progress-container');
+      const progFill = document.getElementById('progress-fill');
+      const progText = document.getElementById('progress-text');
+      const progPct = document.getElementById('progress-pct');
 
-      const applyClippingToLoaded = (rootObj) => {
-        // Clear previous model
-        while (modelGroup.children.length) modelGroup.remove(modelGroup.children[0]);
-        selectableMeshes.length = 0;
+      progContainer.classList.remove('hidden');
+      progFill.style.width = '5%';
+      progText.textContent = `Loading ${file.name}...`;
 
-        // Normalize scale & center to fit section box cleanly
-        const box = new THREE.Box3().setFromObject(rootObj);
-        const size = box.getSize(new THREE.Vector3());
-        const maxDim = Math.max(size.x, size.y, size.z) || 1;
-        const scale = 22 / maxDim;
-        rootObj.scale.multiplyScalar(scale);
+      try {
+        const buffer = await file.arrayBuffer();
+        state.pdfDoc = await pdfjsLib.getDocument({ data: buffer }).promise;
+        state.packageName = file.name;
+        state.tagZones = { title: null, dwgNo: null };
+        renderPersistentTagBoxes();
 
-        const scaledBox = new THREE.Box3().setFromObject(rootObj);
-        const center = scaledBox.getCenter(new THREE.Vector3());
-        rootObj.position.sub(center);
-        rootObj.position.y += (scaledBox.max.y - scaledBox.min.y) / 2;
+        document.getElementById('active-file-badge').textContent = file.name;
 
-        rootObj.traverse((child) => {
-          if (child.isMesh) {
-            child.material = createBimMaterial(0x94a3b8, 1.0);
-            child.userData = {
-              ifcClass: 'ImportedMesh',
-              type: child.name || file.name,
-              storey: 'Imported Model',
-              vol: `Scale: ${scale.toFixed(2)}x`,
-              mat: ext.toUpperCase()
-            };
-            selectableMeshes.push(child);
-          }
-        });
+        const numPages = state.pdfDoc.numPages;
+        const parsedRows = [];
 
-        modelGroup.add(rootObj);
-        resetSectionBox();
-        document.getElementById('status-left').textContent = `Loaded: ${file.name} · Section Box active`;
+        for (let pageNum = 1; pageNum <= numPages; pageNum++) {
+          const pct = Math.round((pageNum / numPages) * 100);
+          progFill.style.width = `${pct}%`;
+          progPct.textContent = `${pct}%`;
+          progText.textContent = `Scanning PDF page ${pageNum} of ${numPages}...`;
+
+          const page = await state.pdfDoc.getPage(pageNum);
+          const viewport = page.getViewport({ scale: 1.0 });
+          const textContent = await page.getTextContent();
+
+          const items = [];
+          const tbItems = [];
+
+          textContent.items.forEach(item => {
+            const str = item.str.trim();
+            if (!str) return;
+            const x = item.transform[4];
+            const y = item.transform[5];
+            items.push({ str, x, y });
+            if (x >= viewport.width * 0.48 && y <= viewport.height * 0.45) {
+              tbItems.push({ str, x, y });
+            }
+          });
+
+          tbItems.sort((a, b) => (Math.abs(b.y - a.y) > 4 ? b.y - a.y : a.x - b.x));
+          items.sort((a, b) => (Math.abs(b.y - a.y) > 4 ? b.y - a.y : a.x - b.x));
+
+          const tbCorpus = tbItems.map(i => i.str).join(' ');
+          const fullCorpus = items.map(i => i.str).join(' ');
+          const corpus = tbCorpus.length > 12 ? tbCorpus : fullCorpus;
+
+          const dwgMatch = corpus.match(/\b([A-Z]{2,5}-[A-Z0-9]{2,5}-[A-Z]{2,4}[\/\-][A-Z0-9\-]{2,10})\b/i);
+          const dwgNo = dwgMatch ? dwgMatch[1].toUpperCase() : `DWG-${String(pageNum).padStart(3, '0')}`;
+
+          const titleMatch = corpus.match(/(?:DWG\.?\s*TITLE|DRAWING\s*TITLE|DRAWING\s*NAME)\s*[:\-]?\s*(.*?)(?=(?:DWG\.?\s*NO|DRAWING\s*NO|SHEET\s*NO|SCALE|DATE|PROJECT|$))/i);
+          const title = titleMatch && titleMatch[1].trim().length > 4
+            ? titleMatch[1].trim()
+            : `UNTAGGED SHEET ${pageNum} (USE TAG DRAWING NAME)`;
+
+          parsedRows.push({
+            id: Date.now() + pageNum,
+            pdfPage: pageNum,
+            sheetNo: String(pageNum),
+            discipline: detectDiscipline(dwgNo, title),
+            dwgNo,
+            title,
+            rawText: tbItems.map(i => i.str).join('\n') || fullCorpus.slice(0, 400) || 'Scanned raster page (use Tag Drawing Name / No. to OCR).'
+          });
+        }
+
+        state.drawings = parsedRows;
+        renderTable();
+        if (state.drawings.length > 0) selectRow(state.drawings[0].id);
+        showToast(`Loaded ${numPages} page(s). Drag "Tag Drawing Name" & "Tag Drawing No." on Page 1, then click "Apply Zones to All"!`, 'success');
+      } catch (err) {
+        console.error(err);
+        showToast('Failed to parse PDF. Please ensure the file is a valid unlocked PDF.', 'error');
+      } finally {
+        setTimeout(() => progContainer.classList.add('hidden'), 1000);
+        e.target.value = '';
+      }
+    });
+
+    // -----------------------------------------------------------------------
+    // 7. EXPORTS: EXCEL (.XLSX) & PRINT SUBMITTAL
+    // -----------------------------------------------------------------------
+    function exportToExcel() {
+      if (state.drawings.length === 0) {
+        showToast('No drawings in register to export.', 'warning');
+        return;
+      }
+
+      const audited = runQaAudit(state.drawings);
+      const wb = XLSX.utils.book_new();
+
+      // Sheet 1: Full Drawing Register
+      const regHeader = [
+        ['MASTER ENGINEERING DRAWING LIST REGISTER'],
+        [`Package: ${state.packageName}`],
+        [`Generated Date: ${new Date().toISOString().split('T')[0]}`],
+        [],
+        ['Item', 'PDF Page', 'Sheet No.', 'Discipline', 'Drawing No.', 'Drawing Title', 'QA Audit']
+      ];
+
+      const regRows = audited.map((d, i) => [
+        i + 1,
+        d.pdfPage,
+        d.sheetNo,
+        d.discipline,
+        d.dwgNo,
+        d.title,
+        d.qaIssues.length > 0 ? d.qaIssues.join('; ') : 'OK'
+      ]);
+
+      const wsRegister = XLSX.utils.aoa_to_sheet([...regHeader, ...regRows]);
+      wsRegister['!cols'] = [
+        { wch: 8 },
+        { wch: 10 },
+        { wch: 11 },
+        { wch: 14 },
+        { wch: 22 },
+        { wch: 68 },
+        { wch: 20 }
+      ];
+      XLSX.utils.book_append_sheet(wb, wsRegister, 'Drawing Register');
+
+      // Sheet 2: Summary by STR / ARC / MEP
+      const strCount = audited.filter(d => d.discipline === 'STR').length;
+      const arcCount = audited.filter(d => d.discipline === 'ARC').length;
+      const mepCount = audited.filter(d => d.discipline === 'MEP').length;
+
+      const summaryData = [
+        ['DRAWING REGISTER SUMMARY BY DISCIPLINE'],
+        ['Package', state.packageName],
+        [],
+        ['Discipline Code', 'Discipline Description', 'Sheet Count'],
+        ['STR', 'Structure', strCount],
+        ['ARC', 'Architect', arcCount],
+        ['MEP', 'Mechanical, Electrical & Plumbing', mepCount],
+        ['TOTAL', 'All Disciplines', audited.length]
+      ];
+      const wsSummary = XLSX.utils.aoa_to_sheet(summaryData);
+      wsSummary['!cols'] = [{ wch: 18 }, { wch: 36 }, { wch: 15 }];
+      XLSX.utils.book_append_sheet(wb, wsSummary, 'Summary (STR-ARC-MEP)');
+
+      const filename = `Drawing_Register_STR_ARC_MEP_${new Date().toISOString().split('T')[0]}.xlsx`;
+      XLSX.writeFile(wb, filename);
+      showToast(`Exported ${filename}`, 'success');
+    }
+
+    function printSubmittal() {
+      const audited = runQaAudit(state.drawings);
+      document.getElementById('print-package-name').textContent = state.packageName;
+      document.getElementById('print-date').textContent = new Date().toISOString().split('T')[0];
+
+      document.getElementById('print-table-body').innerHTML = audited.map((d, idx) => `
+        <tr>
+          <td style="border: 1px solid #94a3b8; padding: 5px; text-align: center;">${idx + 1}</td>
+          <td style="border: 1px solid #94a3b8; padding: 5px; text-align: center; font-family: monospace;">${escapeHtml(d.sheetNo)}</td>
+          <td style="border: 1px solid #94a3b8; padding: 5px; text-align: center; font-weight: 700;">${escapeHtml(d.discipline)}</td>
+          <td style="border: 1px solid #94a3b8; padding: 5px; font-family: monospace; font-weight: 700;">${escapeHtml(d.dwgNo)}</td>
+          <td style="border: 1px solid #94a3b8; padding: 5px;">${escapeHtml(d.title)}</td>
+          <td style="border: 1px solid #94a3b8; padding: 5px; text-align: center;">${d.qaIssues.length ? escapeHtml(d.qaIssues.join(', ')) : 'OK'}</td>
+        </tr>
+      `).join('');
+
+      window.print();
+    }
+
+    // -----------------------------------------------------------------------
+    // 8. UTILITIES & INITIALIZATION
+    // -----------------------------------------------------------------------
+    function loadSampleDataset() {
+      state.pdfDoc = null;
+      state.packageName = 'Sample Structural/MEP Package (P26216)';
+      state.tagZones = { title: null, dwgNo: null };
+      renderPersistentTagBoxes();
+      document.getElementById('active-file-badge').textContent = state.packageName;
+
+      state.drawings = JSON.parse(JSON.stringify(SAMPLE_DRAWINGS));
+      renderTable();
+      selectRow(state.drawings[0].id);
+      showToast('Loaded Sample Structural/MEP Set (8 sheets). Try "Tag Drawing Name" or "Tag Drawing No." on the right!', 'success');
+    }
+
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toast-container');
+      const toast = document.createElement('div');
+
+      const colors = {
+        success: 'bg-emerald-900 border-emerald-500 text-emerald-50',
+        warning: 'bg-amber-900 border-amber-500 text-amber-50',
+        error: 'bg-rose-900 border-rose-500 text-rose-50',
+        info: 'bg-slate-900 border-indigo-500 text-slate-100'
       };
 
-      if (ext === 'glb' || ext === 'gltf') {
-        new GLTFLoader().load(url, (gltf) => applyClippingToLoaded(gltf.scene));
-      } else if (ext === 'obj') {
-        new OBJLoader().load(url, (obj) => applyClippingToLoaded(obj));
-      } else if (ext === 'stl') {
-        new STLLoader().load(url, (geom) => {
-          const mesh = new THREE.Mesh(geom);
-          applyClippingToLoaded(mesh);
-        });
-      }
-    });
+      toast.className = `pointer-events-auto px-3.5 py-2.5 rounded-lg border shadow-xl text-xs font-medium flex items-center gap-2 transition-all duration-300 ${colors[type] || colors.info}`;
+      toast.innerHTML = `<span class="leading-snug">${escapeHtml(message)}</span>`;
+      container.appendChild(toast);
 
-    // 9. Camera, X-Ray, Theme & Fullscreen Controls
-    window.toggleProjection = function () {
-      const pos = activeCamera.position.clone();
-      const target = controls.target.clone();
-      controls.dispose();
-
-      const isOrtho = activeCamera === perspCamera;
-      activeCamera = isOrtho ? orthoCamera : perspCamera;
-      activeCamera.position.copy(pos);
-
-      controls = new OrbitControls(activeCamera, renderer.domElement);
-      controls.enableDamping = true;
-      controls.target.copy(target);
-      viewHelper.controls = controls;
-      document.getElementById('btn-ortho').classList.toggle('active', isOrtho);
-    };
-
-    window.toggleWireframe = function () {
-      xrayMode = !xrayMode;
-      selectableMeshes.forEach(m => {
-        if (m !== selectedMesh) {
-          m.material.transparent = xrayMode || m.userData.ifcClass === 'IfcCurtainWall';
-          m.material.opacity = xrayMode ? 0.25 : (m.userData.ifcClass === 'IfcCurtainWall' ? 0.28 : 1.0);
-          m.material.needsUpdate = true;
-        }
-      });
-      document.getElementById('btn-wire').classList.toggle('active', xrayMode);
-    };
-
-    window.resetView = function () {
-      activeCamera.position.set(24, 18, 26);
-      controls.target.set(0, 5, 0);
-      controls.update();
-    };
-
-    window.toggleTheme = function () {
-      const isLight = document.body.classList.toggle('light-theme');
-      scene.background = new THREE.Color(isLight ? 0xe2e8f0 : 0x0d0f12);
-    };
-
-    window.toggleFullscreen = function () {
-      if (!document.fullscreenElement) {
-        document.documentElement.requestFullscreen().then(() => {
-          scene.background = new THREE.Color(0x000000);
-        }).catch(() => {});
-      } else {
-        document.exitFullscreen().catch(() => {});
-      }
-    };
-
-    document.addEventListener('fullscreenchange', () => {
-      if (!document.fullscreenElement) {
-        const isLight = document.body.classList.contains('light-theme');
-        scene.background = new THREE.Color(isLight ? 0xe2e8f0 : 0x0d0f12);
-      }
-    });
-
-    window.addEventListener('resize', () => {
-      const w = wrap.clientWidth;
-      const h = wrap.clientHeight;
-      const asp = w / h;
-      perspCamera.aspect = asp;
-      perspCamera.updateProjectionMatrix();
-
-      orthoCamera.left = (-frustumSize * asp) / 2;
-      orthoCamera.right = (frustumSize * asp) / 2;
-      orthoCamera.updateProjectionMatrix();
-
-      renderer.setSize(w, h);
-    });
-
-    // Initialize Section Box bounds & render loop
-    updateSectionBox();
-    const clock = new THREE.Clock();
-
-    function animate() {
-      requestAnimationFrame(animate);
-      const delta = clock.getDelta();
-      controls.update();
-      if (viewHelper.animating) viewHelper.update(delta);
-
-      renderer.clear();
-      renderer.render(scene, activeCamera);
-      viewHelper.render(renderer);
+      setTimeout(() => {
+        toast.style.opacity = '0';
+        toast.style.transform = 'translateY(6px)';
+        setTimeout(() => toast.remove(), 300);
+      }, 3600);
     }
-    animate();
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function escapeAttr(str) {
+      return escapeHtml(str).replace(/'/g, '&#39;');
+    }
+
+    // Boot application with Sample Structural/MEP Set ready for immediate interaction
+    window.addEventListener('DOMContentLoaded', () => {
+      lucide.createIcons();
+      loadSampleDataset();
+    });
   </script>
 </body>
 </html>
